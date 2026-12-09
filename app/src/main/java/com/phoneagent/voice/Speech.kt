@@ -1,0 +1,112 @@
+package com.phoneagent.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import com.phoneagent.data.AppSettings
+import java.util.Locale
+
+/** Text-to-speech for voice replies. Queues text until the engine is ready. */
+class Speaker(context: Context, private val settings: AppSettings) : TextToSpeech.OnInitListener {
+
+    private val tts = TextToSpeech(context.applicationContext, this)
+    @Volatile private var ready = false
+    private val queue = mutableListOf<String>()
+
+    override fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) return
+        tts.language = Locale.US
+        synchronized(queue) {
+            ready = true
+            queue.forEach { tts.speak(it, TextToSpeech.QUEUE_ADD, null, "pa-q-${System.nanoTime()}") }
+            queue.clear()
+        }
+    }
+
+    fun speak(text: String) {
+        if (!settings.speakReplies || text.isBlank()) return
+        val clip = text.take(600)
+        synchronized(queue) {
+            if (!ready) {
+                queue += clip
+                return
+            }
+        }
+        tts.speak(clip, TextToSpeech.QUEUE_FLUSH, null, "pa-${System.nanoTime()}")
+    }
+
+    fun shutdown() {
+        tts.stop()
+        tts.shutdown()
+    }
+}
+
+/**
+ * One-shot speech-to-text using the platform SpeechRecognizer (on-device when the
+ * device supports it, otherwise the system recognizer). Must be started on the main thread.
+ */
+class OneShotListener(
+    private val context: Context,
+    private val onText: (String) -> Unit,
+    private val onFail: (String) -> Unit
+) {
+    private var recognizer: SpeechRecognizer? = null
+
+    fun start() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            onFail("Speech recognition is not available on this device")
+            return
+        }
+        finish()
+        val sr = SpeechRecognizer.createSpeechRecognizer(context)
+        recognizer = sr
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(results: Bundle?) {
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                finish()
+                if (text.isNullOrBlank()) onFail("Didn't catch that") else onText(text)
+            }
+
+            override fun onError(error: Int) {
+                finish()
+                onFail(describeError(error))
+            }
+
+            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onBeginningOfSpeech() = Unit
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() = Unit
+            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+        sr.startListening(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        )
+    }
+
+    fun cancel() {
+        recognizer?.cancel()
+        finish()
+    }
+
+    private fun finish() {
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun describeError(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech recognition needs internet on this device"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is missing"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer is busy, try again"
+        else -> "Speech error $error"
+    }
+}

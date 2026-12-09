@@ -1,0 +1,327 @@
+package com.phoneagent.agent
+
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import com.phoneagent.PhoneAgentApp
+import com.phoneagent.core.AgentHub
+import com.phoneagent.data.ActionLogEntity
+import com.phoneagent.data.PinVault
+import com.phoneagent.messaging.IncomingMsg
+import com.phoneagent.messaging.Inbox
+import com.phoneagent.messaging.MessagingManager
+import com.phoneagent.service.PhoneAccessibilityService
+import com.phoneagent.service.Unlocker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/** Executes one tool call at a time, applying denylist and confirmation rules, and logs every action. */
+class ToolExecutor(private val app: PhoneAgentApp) {
+
+    data class Result(val text: String, val image: String? = null)
+
+    private val settings = app.settings
+    private val messaging = MessagingManager(app)
+    private val vault = PinVault(app)
+
+    private val service: PhoneAccessibilityService?
+        get() = PhoneAccessibilityService.instance
+
+    /** The observation sent to the model each step: lock state plus the current screen node list. */
+    fun observe(): String {
+        val svc = service
+            ?: return "ACCESSIBILITY SERVICE OFF. Ask the user to enable PhoneAgent under Settings > Accessibility. Only open_app, list_apps and messaging tools work."
+        val locked = app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val prefix = if (locked) "NOTE: the device is locked.\n" else ""
+        return prefix + svc.snapshot()
+    }
+
+    suspend fun execute(name: String, args: JSONObject, source: String): Result {
+        val result = try {
+            dispatch(name, args)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result("Error: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
+        }
+        val ok = !(result.text.startsWith("Error") || result.text.startsWith("BLOCKED") || result.text.startsWith("DECLINED"))
+        val logged = if (name == "unlock_phone") "{}" else args.toString()
+        withContext(Dispatchers.IO) {
+            app.db.actions().insert(
+                ActionLogEntity(
+                    source = source,
+                    tool = name,
+                    args = logged,
+                    result = result.text.take(500),
+                    success = ok
+                )
+            )
+        }
+        AgentHub.log("tool", "${if (ok) "✓" else "✗"} $name: ${result.text.replace('\n', ' ').take(160)}")
+        return result.copy(text = result.text.take(4000))
+    }
+
+    private suspend fun dispatch(name: String, a: JSONObject): Result = when (name) {
+        "read_screen" -> Result(observe())
+        "tap" -> tap(a.optInt("x"), a.optInt("y"))
+        "tap_node" -> tapNode(a, longPress = false)
+        "long_press" ->
+            if (a.has("node_id") || a.has("text")) tapNode(a, longPress = true)
+            else longPress(a.optInt("x"), a.optInt("y"))
+        "swipe" -> scroll(a.optString("direction"), a.optLong("duration_ms", 300L), invert = false)
+        "scroll" -> scroll(a.optString("direction"), 350L, invert = true)
+        "type_text" -> typeText(a)
+        "global_action" -> globalAction(a.optString("action"))
+        "take_screenshot" -> screenshot()
+        "wait" -> {
+            AgentHub.setStatus("Waiting for the screen to settle...")
+            delay(a.optLong("ms", 800L).coerceIn(200L, 5000L))
+            Result("waited")
+        }
+        "open_app" -> openApp(a.optString("name"))
+        "list_apps" -> Result(app.apps.search(a.optString("query")))
+        "read_messages" -> readMessages(a)
+        "send_message" -> sendMessage(a)
+        "reply_to_last" -> replyLast(a.optString("text"))
+        "unlock_phone" -> unlock(a.optString("passphrase"))
+        else -> Result("Error: unknown tool $name")
+    }
+
+    // ---------- helpers ----------
+
+    private fun noService() = Result("Error: accessibility service is off. Enable PhoneAgent in Accessibility settings.")
+
+    private fun blocked(pkg: String?) =
+        Result("BLOCKED: ${pkg ?: "this app"} is on the denylist. Banking and payment apps are never automated.")
+
+    private fun isBlocked(pkg: String?): Boolean = Safety.isDenied(pkg, settings.denylistEntries())
+
+    /** Returns null when the action may proceed, otherwise a DECLINED result. */
+    private suspend fun gate(kind: Safety.Kind, detail: String): Result? {
+        if (kind == Safety.Kind.NONE) return null
+        if (kind != Safety.Kind.PAYMENT && settings.autoSend) return null
+        AgentHub.setStatus("Waiting for your confirmation...")
+        val allowed = AgentHub.askConfirm("Confirm ${kind.name.lowercase()}", detail)
+        return if (allowed) null else Result("DECLINED by user: $detail")
+    }
+
+    private fun tapPoint(x: Float, y: Float) = PhoneAccessibilityService.tapPath(x, y)
+
+    // ---------- screen actions ----------
+
+    private suspend fun tap(x: Int, y: Int): Result {
+        val svc = service ?: return noService()
+        val pkg = svc.currentPackage()
+        if (isBlocked(pkg)) return blocked(pkg)
+        val label = svc.labelAt(x, y)
+        gate(Safety.kind(label), "Tap \"${label.ifBlank { "($x,$y)" }}\" in ${pkg ?: "current app"}")?.let { return it }
+        AgentHub.setStatus("Tapping ${label.ifBlank { "screen" }}...")
+        return if (svc.gesture(tapPoint(x.toFloat(), y.toFloat()), 60)) {
+            Result("tapped ($x,$y)")
+        } else {
+            Result("Error: tap was not dispatched")
+        }
+    }
+
+    private suspend fun longPress(x: Int, y: Int): Result {
+        val svc = service ?: return noService()
+        val pkg = svc.currentPackage()
+        if (isBlocked(pkg)) return blocked(pkg)
+        val label = svc.labelAt(x, y)
+        gate(Safety.kind(label), "Long-press \"${label.ifBlank { "($x,$y)" }}\" in ${pkg ?: "current app"}")?.let { return it }
+        AgentHub.setStatus("Long-pressing ${label.ifBlank { "screen" }}...")
+        return if (svc.gesture(tapPoint(x.toFloat(), y.toFloat()), 700)) {
+            Result("long-pressed ($x,$y)")
+        } else {
+            Result("Error: long press was not dispatched")
+        }
+    }
+
+    private suspend fun tapNode(a: JSONObject, longPress: Boolean): Result {
+        val svc = service ?: return noService()
+        val nodeId = a.optString("node_id")
+        val byId = if (nodeId.isNotBlank()) svc.ref(nodeId) else null
+        val byText = a.optString("text").takeIf { it.isNotBlank() }?.let { svc.findByLabel(it) }
+        val ref = byId ?: byText
+            ?: return Result("Error: node not found. Call read_screen and use a current node id.")
+        val pkg = svc.currentPackage()
+        if (isBlocked(pkg)) return blocked(pkg)
+        val label = ref.label.ifBlank { ref.id }
+        gate(Safety.kind(label), "Tap \"$label\" in ${pkg ?: "current app"}")?.let { return it }
+        val cx = ref.rect.exactCenterX()
+        val cy = ref.rect.exactCenterY()
+        if (longPress) {
+            AgentHub.setStatus("Long-pressing $label...")
+            return if (svc.gesture(tapPoint(cx, cy), 700)) Result("long-pressed $label")
+            else Result("Error: long press was not dispatched")
+        }
+        AgentHub.setStatus("Tapping $label...")
+        if (svc.clickRef(ref)) return Result("clicked ${ref.id} \"$label\"")
+        return if (svc.gesture(tapPoint(cx, cy), 60)) Result("tapped ${ref.id} \"$label\" by coordinates")
+        else Result("Error: could not tap $label")
+    }
+
+    private suspend fun typeText(a: JSONObject): Result {
+        val svc = service ?: return noService()
+        val pkg = svc.currentPackage()
+        if (isBlocked(pkg)) return blocked(pkg)
+        val text = a.optString("text")
+        val node = svc.passwordOrEditable()
+            ?: return Result("Error: no text field is focused. Tap the field first.")
+        AgentHub.setStatus("Typing...")
+        val newText = if (a.optBoolean("append")) node.text?.toString().orEmpty() + text else text
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
+        }
+        var ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!ok) {
+            // Fallback for fields that reject ACTION_SET_TEXT: clipboard paste.
+            val cm = app.getSystemService(ClipboardManager::class.java)
+            cm.setPrimaryClip(ClipData.newPlainText("phoneagent", text))
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        }
+        if (ok && a.optBoolean("submit")) svc.pressEnter(node)
+        return if (ok) Result("typed ${text.length} characters") else Result("Error: the field rejected the text")
+    }
+
+    private suspend fun scroll(direction: String, durationMs: Long, invert: Boolean): Result {
+        val svc = service ?: return noService()
+        val pkg = svc.currentPackage()
+        if (isBlocked(pkg)) return blocked(pkg)
+        val w = svc.screenW().toFloat()
+        val h = svc.screenH().toFloat()
+        val dir = if (invert) {
+            when (direction) {
+                "up" -> "down"
+                "down" -> "up"
+                "left" -> "right"
+                "right" -> "left"
+                else -> direction
+            }
+        } else {
+            direction
+        }
+        val path = when (dir) {
+            "up" -> PhoneAccessibilityService.linePath(w / 2, h * 0.75f, w / 2, h * 0.25f)
+            "down" -> PhoneAccessibilityService.linePath(w / 2, h * 0.25f, w / 2, h * 0.75f)
+            "left" -> PhoneAccessibilityService.linePath(w * 0.85f, h / 2, w * 0.15f, h / 2)
+            "right" -> PhoneAccessibilityService.linePath(w * 0.15f, h / 2, w * 0.85f, h / 2)
+            else -> return Result("Error: direction must be up, down, left or right")
+        }
+        AgentHub.setStatus("Scrolling $direction...")
+        return if (svc.gesture(path, durationMs)) Result("moved $direction")
+        else Result("Error: gesture was not dispatched")
+    }
+
+    private fun globalAction(action: String): Result {
+        val svc = service ?: return noService()
+        val code = when (action) {
+            "back" -> AccessibilityService.GLOBAL_ACTION_BACK
+            "home" -> AccessibilityService.GLOBAL_ACTION_HOME
+            "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
+            "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+            "quick_settings" -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+            "lock_screen" -> AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
+            "power_dialog" -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
+            else -> return Result("Error: unknown action $action")
+        }
+        AgentHub.setStatus("Pressing ${action.replace('_', ' ')}...")
+        return if (svc.globalAction(code)) Result("performed $action")
+        else Result("Error: $action is not supported on this device")
+    }
+
+    private suspend fun screenshot(): Result {
+        val svc = service ?: return noService()
+        AgentHub.setStatus("Taking screenshot...")
+        val b64 = svc.screenshotBase64() ?: return Result("Error: screenshot failed (requires Android 11+)")
+        return if (settings.sendScreenshots) {
+            Result("screenshot captured; image attached to your next observation", image = b64)
+        } else {
+            Result("screenshot captured (vision disabled, image not sent)")
+        }
+    }
+
+    // ---------- apps ----------
+
+    private suspend fun openApp(name: String): Result {
+        if (name.isBlank()) return Result("Error: name is required")
+        val target = app.apps.find(name)
+            ?: return Result("Error: no installed app matches \"$name\". Use list_apps to search.")
+        if (isBlocked(target.packageName)) return blocked(target.packageName)
+        AgentHub.setStatus("Opening ${target.label}...")
+        if (!app.apps.launch(target.packageName)) return Result("Error: ${target.label} has no launcher screen")
+        delay(1400)
+        return Result("opened ${target.label}")
+    }
+
+    // ---------- messages ----------
+
+    private fun readMessages(a: JSONObject): Result {
+        val limit = a.optInt("limit", 10).coerceIn(1, 30)
+        val source = a.optString("source", "all")
+        val lines = mutableListOf<String>()
+        if (source == "all" || source == "notifications") {
+            Inbox.recent(limit).forEach { lines += "[notification] ${it.app} | ${it.title}: ${it.text}" }
+        }
+        if (source == "all" || source == "sms") {
+            messaging.readSms(limit).forEach { lines += "[sms] $it" }
+        }
+        return Result(if (lines.isEmpty()) "No recent messages." else lines.joinToString("\n"))
+    }
+
+    private suspend fun sendMessage(a: JSONObject): Result {
+        val to = a.optString("to").trim()
+        val text = a.optString("text").trim()
+        if (to.isEmpty() || text.isEmpty()) return Result("Error: to and text are required")
+        if (a.optString("channel", "sms") == "notification") {
+            val target = Inbox.findBySender(to)
+                ?: return Result("Error: no recent notification from \"$to\" supports quick reply.")
+            return replyTo(target, text)
+        }
+        val number = messaging.resolveNumber(to)
+            ?: return Result("Error: \"$to\" is not a phone number or a known contact.")
+        gate(Safety.Kind.SEND, "Send SMS to $to ($number): \"$text\"")?.let { return it }
+        AgentHub.setStatus("Sending message to $to...")
+        return try {
+            messaging.sendSms(number, text)
+            Result("SMS sent to $to")
+        } catch (e: SecurityException) {
+            Result("Error: SMS permission denied")
+        }
+    }
+
+    private suspend fun replyLast(text: String): Result {
+        if (text.isBlank()) return Result("Error: text is required")
+        val target = Inbox.lastReplyable() ?: return Result("Error: no recent message supports quick reply.")
+        return replyTo(target, text)
+    }
+
+    private suspend fun replyTo(target: IncomingMsg, text: String): Result {
+        gate(Safety.Kind.SEND, "Reply to ${target.title} in ${target.app}: \"$text\"")?.let { return it }
+        AgentHub.setStatus("Replying to ${target.title}...")
+        return if (messaging.reply(target, text)) Result("replied to ${target.title} in ${target.app}")
+        else Result("Error: the reply could not be sent")
+    }
+
+    // ---------- unlock ----------
+
+    private suspend fun unlock(passphrase: String): Result {
+        if (!settings.pinEnabled) {
+            return Result("Error: PIN unlock is disabled. Enable it in Settings > Security.")
+        }
+        if (settings.hasPassphrase() && !settings.checkPassphrase(passphrase)) {
+            return Result("DECLINED: the passphrase did not match.")
+        }
+        val svc = service ?: return noService()
+        val pin = runCatching { vault.load() }.getOrNull() ?: return Result("Error: no PIN is stored.")
+        AgentHub.setStatus("Unlocking phone...")
+        return Result(Unlocker.unlock(svc, pin))
+    }
+}

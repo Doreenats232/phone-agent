@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PhoneAgent</string>
+    <string name="a11y_description">PhoneAgent reads the screen and performs taps, swipes and typing on your behalf when you ask it to. It never acts inside denylisted apps such as banking.</string>
+</resources>

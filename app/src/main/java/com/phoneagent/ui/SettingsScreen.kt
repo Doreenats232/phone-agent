@@ -1,0 +1,538 @@
+package com.phoneagent.ui
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.phoneagent.PhoneAgentApp
+import com.phoneagent.ai.OpenAiClient
+import com.phoneagent.core.Permissions
+import com.phoneagent.data.PinVault
+import com.phoneagent.service.OverlayService
+import com.phoneagent.voice.ModelDownloader
+import com.phoneagent.voice.VoiceService
+import kotlinx.coroutines.launch
+import java.io.File
+
+private const val OEM_GUIDE =
+    "Android kills background voice listeners aggressively. Do all of these once:\n" +
+        "• Stock / Pixel: Settings > Apps > PhoneAgent > Battery > Unrestricted.\n" +
+        "• Xiaomi / Redmi / POCO (MIUI, HyperOS): Settings > Apps > Manage apps > PhoneAgent > Autostart ON, Battery saver > No restrictions, and lock the app in Recents.\n" +
+        "• Samsung (One UI): Settings > Apps > PhoneAgent > Battery > Unrestricted. Device care > Battery > Background usage limits: make sure PhoneAgent is NOT in Sleeping or Deep sleeping apps.\n" +
+        "• Tecno / Infinix (HiOS, XOS): Phone Manager > Startup manager > PhoneAgent ON, and Settings > Apps > PhoneAgent > Battery > Unrestricted.\n" +
+        "• Oppo / Realme / OnePlus (ColorOS, Realme UI): Settings > Battery > App battery management > PhoneAgent > Allow background activity and Auto launch ON.\n" +
+        "• Huawei / Honor: Settings > Apps > Launch > PhoneAgent > manage manually and enable all three switches."
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as PhoneAgentApp
+    val s = app.settings
+    val vault = remember { PinVault(ctx) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    // Re-read permission state whenever the screen resumes (user returns from system settings).
+    var tick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val perms = remember(tick) { Permissions.items(ctx) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+
+    var baseUrl by remember { mutableStateOf(s.baseUrl) }
+    var apiKey by remember { mutableStateOf(s.apiKey) }
+    var model by remember { mutableStateOf(s.model) }
+    var picoKey by remember { mutableStateOf(s.picovoiceKey) }
+    var wakeLabel by remember { mutableStateOf(s.wakeLabel) }
+    var preset by remember { mutableStateOf(s.wakePreset) }
+    var customKw by remember { mutableStateOf(s.customKeyword) }
+    var denylist by remember { mutableStateOf(s.denylist) }
+    var voiceOn by remember { mutableStateOf(s.voiceEnabled) }
+    var bootOn by remember { mutableStateOf(s.bootAutostart) }
+    var voskOn by remember { mutableStateOf(s.useVosk) }
+    var autoSend by remember { mutableStateOf(s.autoSend) }
+    var vision by remember { mutableStateOf(s.sendScreenshots) }
+    var speak by remember { mutableStateOf(s.speakReplies) }
+    var pinOn by remember { mutableStateOf(s.pinEnabled) }
+    var pinInput by remember { mutableStateOf("") }
+    var passInput by remember { mutableStateOf("") }
+    val hasPin by remember(tick) { mutableStateOf(vault.hasPin()) }
+    var pinStored by remember { mutableStateOf(hasPin) }
+    var hasPass by remember(tick) { mutableStateOf(s.hasPassphrase()) }
+    var voskStatus by remember {
+        mutableStateOf(if (File(ctx.filesDir, "vosk-model").isDirectory) "Installed" else "Not installed")
+    }
+    var downloading by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
+
+    fun saveText() {
+        s.baseUrl = baseUrl
+        s.apiKey = apiKey
+        s.model = model
+        s.picovoiceKey = picoKey
+        s.wakeLabel = wakeLabel
+        s.wakePreset = preset
+        s.customKeyword = customKw
+        s.denylist = denylist
+    }
+
+    fun toast(message: String) {
+        scope.launch { snackbar.showSnackbar(message) }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SectionCard("AI brain (OpenAI-compatible)") {
+                Text(
+                    "Any Chat Completions endpoint with function calling works: OpenAI, OpenRouter, Groq, Together, or a local server such as LM Studio.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Base URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("Model (must support tool calling)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        saveText()
+                        toast("Saved")
+                    }) { Text("Save") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        enabled = !testing,
+                        onClick = {
+                            saveText()
+                            testing = true
+                            testResult = "Testing..."
+                            scope.launch {
+                                testResult = runCatching { OpenAiClient(s).testConnection() }.fold(
+                                    onSuccess = { "Connected: $it" },
+                                    onFailure = { "Failed: ${it.message}" }
+                                )
+                                testing = false
+                            }
+                        }
+                    ) { Text("Test connection") }
+                }
+                if (testResult.isNotEmpty()) {
+                    Text(testResult, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            SectionCard("Voice & wake word") {
+                SwitchRow(
+                    title = "Always-listening voice",
+                    subtitle = "Foreground service with a notification. Works with the screen off.",
+                    checked = voiceOn
+                ) { on ->
+                    voiceOn = on
+                    s.voiceEnabled = on
+                    if (on) {
+                        VoiceService.start(ctx)
+                    } else {
+                        ctx.stopService(Intent(ctx, VoiceService::class.java))
+                    }
+                }
+                SwitchRow(
+                    title = "Start after reboot",
+                    subtitle = "Restarts the listener after boot or an app update.",
+                    checked = bootOn
+                ) {
+                    bootOn = it
+                    s.bootAutostart = it
+                }
+                OutlinedTextField(
+                    value = picoKey,
+                    onValueChange = { picoKey = it },
+                    label = { Text("Picovoice AccessKey (free at console.picovoice.ai)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = wakeLabel,
+                    onValueChange = { wakeLabel = it },
+                    label = { Text("Wake phrase label, e.g. Hey Phone") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = preset,
+                    onValueChange = { preset = it },
+                    label = { Text("Built-in wake word: JARVIS, COMPUTER, ALEXA, BUMBLEBEE, PORCUPINE...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customKw,
+                    onValueChange = { customKw = it },
+                    label = { Text("Custom keyword file (.ppn) for Hey Phone") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "To use \"Hey Phone\": train it at console.picovoice.ai (Android platform), then copy the .ppn to\n" +
+                        VoiceService.wakeDir(ctx).absolutePath +
+                        "\n(adb push works). Without the file, the built-in word above is used.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                SwitchRow(
+                    title = "Vosk offline fallback",
+                    subtitle = "Used when Porcupine has no key or fails. Matches the wake phrase.",
+                    checked = voskOn
+                ) {
+                    voskOn = it
+                    s.useVosk = it
+                }
+                Text("Offline Vosk model: $voskStatus", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(
+                    enabled = !downloading,
+                    onClick = {
+                        downloading = true
+                        voskStatus = "Downloading about 40 MB..."
+                        scope.launch {
+                            val result = runCatching { ModelDownloader.download(ctx) }
+                            downloading = false
+                            voskStatus = result.fold(
+                                onSuccess = { "Installed" },
+                                onFailure = { "Failed: ${it.message}" }
+                            )
+                        }
+                    }
+                ) { Text(if (downloading) "Downloading..." else "Download offline Vosk model") }
+            }
+
+            SectionCard("Automation & safety") {
+                SwitchRow(
+                    title = "Auto-send",
+                    subtitle = "Skip confirmations for sends, replies and risky taps. Payments always ask.",
+                    checked = autoSend
+                ) {
+                    autoSend = it
+                    s.autoSend = it
+                }
+                SwitchRow(
+                    title = "Send screenshots to the model",
+                    subtitle = "Needed for vision-capable models. Uses more tokens.",
+                    checked = vision
+                ) {
+                    vision = it
+                    s.sendScreenshots = it
+                }
+                SwitchRow(
+                    title = "Speak replies",
+                    subtitle = "Read answers to voice commands aloud.",
+                    checked = speak
+                ) {
+                    speak = it
+                    s.speakReplies = it
+                }
+            }
+
+            SectionCard("Unlock (security warning)") {
+                Text(
+                    "Warning: PIN unlock lets PhoneAgent unlock this phone when asked. Anyone who can speak the wake word near it could use that. Keep it off unless you need it, and set a passphrase. The PIN is encrypted with the Android Keystore. Off by default.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                SwitchRow(
+                    title = "Enable PIN unlock",
+                    subtitle = "Swipes up, types the PIN, and presses OK.",
+                    checked = pinOn
+                ) {
+                    pinOn = it
+                    s.pinEnabled = it
+                }
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(12) },
+                    label = { Text(if (pinStored) "New PIN (4-12 digits)" else "PIN (4-12 digits)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        if (pinInput.length < 4) {
+                            toast("PIN must be 4-12 digits")
+                        } else {
+                            runCatching { vault.save(pinInput) }
+                                .onSuccess {
+                                    pinInput = ""
+                                    pinStored = true
+                                    toast("PIN saved")
+                                }
+                                .onFailure { toast("Keystore error: ${it.message}") }
+                        }
+                    }) { Text("Save PIN") }
+                    if (pinStored) {
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = {
+                            vault.clear()
+                            pinStored = false
+                            toast("PIN removed")
+                        }) { Text("Forget PIN") }
+                    }
+                }
+                OutlinedTextField(
+                    value = passInput,
+                    onValueChange = { passInput = it },
+                    label = { Text("Optional passphrase (agent must hear it first)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        enabled = passInput.length >= 4,
+                        onClick = {
+                            s.setPassphrase(passInput)
+                            passInput = ""
+                            hasPass = true
+                            toast("Passphrase set")
+                        }
+                    ) { Text("Set passphrase") }
+                    if (hasPass) {
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = {
+                            s.clearPassphrase()
+                            hasPass = false
+                            toast("Passphrase removed")
+                        }) { Text("Remove") }
+                    }
+                }
+                Text(
+                    if (hasPass) "A passphrase is set (stored as a salted PBKDF2 hash)." else "No passphrase set.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            SectionCard("Denylist (never automated)") {
+                OutlinedTextField(
+                    value = denylist,
+                    onValueChange = { denylist = it },
+                    label = { Text("Comma-separated package fragments") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Default: banking, payment and wallet apps (bank, paypal, venmo, wallet, paytm, phonepe, gpay...). Matches are case-insensitive substrings of the package name. Save to apply.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            SectionCard("Installed apps") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            val n = app.apps.describeMissing()
+                            toast("Described $n apps")
+                        }
+                    }) { Text("Describe apps with AI") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            val fresh = app.apps.sync()
+                            toast("Synced. ${fresh.size} new app(s)")
+                        }
+                    }) { Text("Sync list") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = {
+                        if (Settings.canDrawOverlays(ctx)) {
+                            OverlayService.start(ctx)
+                        } else {
+                            ctx.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:${ctx.packageName}")
+                                )
+                            )
+                        }
+                    }) { Text("Show bubble") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { OverlayService.stop(ctx) }) { Text("Hide bubble") }
+                }
+            }
+
+            SectionCard("Permission checklist") {
+                perms.forEach { item ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                (if (item.granted) "✅ " else "⬜ ") + item.title,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(item.why, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!item.granted) {
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(onClick = {
+                                val runtime = item.runtime
+                                if (runtime != null) {
+                                    permLauncher.launch(runtime)
+                                } else {
+                                    item.intent?.let { intent ->
+                                        runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                    }
+                                }
+                            }) { Text(if (item.runtime != null) "Grant" else "Open") }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = {
+                    runCatching {
+                        ctx.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:${ctx.packageName}")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) { Text("Open app details") }
+            }
+
+            SectionCard("Keep it alive (battery & autostart)") {
+                Text(OEM_GUIDE, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = {
+                    runCatching {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) { Text("Open battery settings") }
+            }
+
+            Button(
+                onClick = {
+                    saveText()
+                    toast("Settings saved")
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Save settings") }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}

@@ -1,0 +1,177 @@
+package com.phoneagent.agent
+
+import com.phoneagent.PhoneAgentApp
+import com.phoneagent.ai.OpenAiClient
+import com.phoneagent.ai.ToolSchemas
+import com.phoneagent.core.AgentHub
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The agent loop: observe the screen -> ask the model for the next tool calls -> execute -> observe.
+ * Bounded to [MAX_STEPS] iterations. Stoppable from the Stop button, the overlay, or any volume key.
+ */
+class AgentController(private val app: PhoneAgentApp) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val ai = OpenAiClient(app.settings)
+    private val executor = ToolExecutor(app)
+    private val history = mutableListOf<JSONObject>()
+
+    @Volatile private var job: Job? = null
+    @Volatile private var stopRequested = false
+    @Volatile private var pendingImage: String? = null
+
+    fun isRunning(): Boolean = job?.isActive == true
+
+    /** Starts a new task. [source] is one of chat, overlay, voice. Voice replies are spoken aloud. */
+    fun submit(text: String, source: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        if (isRunning()) {
+            AgentHub.log("system", "Agent is busy. Press Stop first.")
+            return
+        }
+        stopRequested = false
+        AgentHub.log("user", clean)
+        AgentHub.setRunning(true)
+        job = scope.launch {
+            try {
+                runLoop(clean, source)
+            } catch (e: CancellationException) {
+                AgentHub.log("system", "Stopped.")
+                throw e
+            } catch (e: Exception) {
+                report("Sorry, something went wrong: ${e.message}", source)
+            } finally {
+                repairHistory()
+                pendingImage = null
+                AgentHub.resolveConfirm(false)
+                AgentHub.setRunning(false)
+                AgentHub.setStatus("Idle")
+            }
+        }
+    }
+
+    fun stop() {
+        if (!isRunning()) return
+        stopRequested = true
+        AgentHub.resolveConfirm(false)
+        job?.cancel()
+        AgentHub.setRunning(false)
+        AgentHub.setStatus("Stopping...")
+    }
+
+    private suspend fun runLoop(userText: String, source: String) {
+        history += JSONObject().put("role", "user").put("content", userText)
+
+        for (step in 1..MAX_STEPS) {
+            if (stopRequested) return
+            AgentHub.setStatus("Looking at the screen (step $step/$MAX_STEPS)...")
+            val observation = executor.observe()
+            val image = pendingImage
+            pendingImage = null
+
+            val messages = JSONArray().put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+            trimmedHistory().forEach { messages.put(it) }
+            messages.put(observationMessage(observation, image))
+
+            AgentHub.setStatus("Thinking...")
+            val reply = ai.chat(messages, ToolSchemas.all())
+
+            if (reply.toolCalls.isEmpty()) {
+                report(reply.content.ifBlank { "Done." }, source)
+                return
+            }
+
+            history += reply.rawMessage
+            var finishedWith: String? = null
+            for (call in reply.toolCalls) {
+                val resultText = when {
+                    finishedWith != null -> "skipped: task already finished"
+                    call.name == "finish" -> {
+                        finishedWith = call.args.optString("message", "Done.")
+                        "ok"
+                    }
+                    else -> {
+                        val result = executor.execute(call.name, call.args, source)
+                        if (result.image != null) pendingImage = result.image
+                        result.text
+                    }
+                }
+                history += JSONObject()
+                    .put("role", "tool")
+                    .put("tool_call_id", call.id)
+                    .put("content", resultText)
+            }
+            finishedWith?.let {
+                report(it, source)
+                return
+            }
+        }
+        report("I reached the $MAX_STEPS-step limit and stopped. Tell me how to continue.", source)
+    }
+
+    private fun observationMessage(observation: String, image: String?): JSONObject {
+        val text = "CURRENT SCREEN:\n$observation\n\nChoose the next action. When the goal is complete, or you need the user's decision, call finish with a short message."
+        val content: Any = if (image == null) {
+            text
+        } else {
+            JSONArray()
+                .put(JSONObject().put("type", "text").put("text", text))
+                .put(
+                    JSONObject().put("type", "image_url").put(
+                        "image_url",
+                        JSONObject().put("url", "data:image/jpeg;base64,$image")
+                    )
+                )
+        }
+        return JSONObject().put("role", "user").put("content", content)
+    }
+
+    private fun trimmedHistory(): List<JSONObject> {
+        val list = history.takeLast(MAX_HISTORY)
+        val start = list.indexOfFirst { it.optString("role") == "user" }
+        return if (start > 0) list.subList(start, list.size) else list
+    }
+
+    /** Drops a dangling assistant tool_calls message if a cancellation interrupted its tool results. */
+    private fun repairHistory() {
+        val idx = history.indexOfLast { it.has("tool_calls") }
+        if (idx < 0) return
+        val expected = history[idx].getJSONArray("tool_calls").length()
+        val answered = history.drop(idx + 1).count { it.optString("role") == "tool" }
+        if (answered < expected) {
+            while (history.size > idx) history.removeAt(history.size - 1)
+        }
+    }
+
+    private fun report(text: String, source: String) {
+        history += JSONObject().put("role", "assistant").put("content", text)
+        AgentHub.log("assistant", text)
+        if (source == "voice") app.speaker.speak(text)
+    }
+
+    companion object {
+        const val MAX_STEPS = 25
+        private const val MAX_HISTORY = 40
+
+        private val SYSTEM_PROMPT = """
+            You are PhoneAgent, an assistant that controls an Android phone through tools.
+            Each turn you receive the current screen as a list of nodes such as [n4] button "Send" id=... @(540,1820).
+            Prefer tap_node with the node_id. Use tap(x,y) only when no node fits. Node ids are only valid for the latest screen list.
+            - Open apps with open_app. Use list_apps to find an app by what it is used for.
+            - Messages: read_messages to read; send_message for SMS (channel sms) or a quick reply to a notification (channel notification); reply_to_last for a quick reply. The phone asks the user to confirm sends unless auto-send is on, so just call the tool.
+            - Never enter card or bank details, never complete purchases or payments, never delete data unless the user clearly asked, and never work inside banking or payment apps (they are blocked).
+            - Work step by step. If an action fails twice, try another approach or explain the problem.
+            - When the goal is done, or you need the user's decision, call finish with a short, natural answer. Voice answers are read aloud, so keep them to two sentences.
+            Do not invent screen content. Rely on the observation.
+        """.trimIndent()
+    }
+}
