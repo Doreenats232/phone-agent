@@ -1,5 +1,10 @@
 package com.phoneagent.ui
 
+import androidx.activity.result.IntentSenderRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.phoneagent.google.GoogleAccess
+import com.phoneagent.google.GoogleApi
+
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -134,6 +139,38 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     fun toast(message: String) {
         scope.launch { snackbar.showSnackbar(message) }
+    }
+
+    var gOn by remember { mutableStateOf(s.googleConnected) }
+    var gEmail by remember { mutableStateOf(s.googleEmail) }
+
+    fun markGoogle(token: String) {
+        scope.launch {
+            val mail = GoogleApi.email(token)
+            s.googleConnected = true
+            s.googleEmail = mail
+            gOn = true
+            gEmail = mail
+            toast("Google connected")
+        }
+    }
+
+    val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        val token = runCatching {
+            Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(res.data).accessToken
+        }.getOrNull()
+        if (token != null) markGoogle(token) else toast("Google sign-in was cancelled")
+    }
+
+    fun connectGoogle() {
+        scope.launch {
+            when (val r = GoogleAccess.authorize(ctx)) {
+                is GoogleAccess.AuthResult.Token -> markGoogle(r.token)
+                is GoogleAccess.AuthResult.NeedsUi ->
+                    googleLauncher.launch(IntentSenderRequest.Builder(r.pendingIntent.intentSender).build())
+                is GoogleAccess.AuthResult.Failed -> toast("Google: ${r.message}")
+            }
+        }
     }
 
     Scaffold(
@@ -293,6 +330,27 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
                 ) { Text(if (downloading) "Downloading..." else "Download offline Vosk model") }
+            }
+
+            SectionCard("Google account (Gmail and Calendar)") {
+                Text(
+                    if (gOn) "Connected${if (gEmail.isNotBlank()) ": $gEmail" else ""}" else "Not connected",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "Lets the agent read your calendar and mail, add events, and send email (always asks you first unless auto-send is on).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = { connectGoogle() }) { Text(if (gOn) "Reconnect Google" else "Sign in with Google") }
+                if (gOn) {
+                    Button(onClick = {
+                        s.googleConnected = false
+                        s.googleEmail = ""
+                        gOn = false
+                        gEmail = ""
+                        toast("Disconnected. To fully revoke, remove PhoneAgent at myaccount.google.com/permissions")
+                    }) { Text("Disconnect") }
+                }
             }
 
             SectionCard("Automation & safety") {

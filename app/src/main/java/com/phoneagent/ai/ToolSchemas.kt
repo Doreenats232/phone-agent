@@ -36,6 +36,52 @@ object ToolSchemas {
         val arr = JSONArray()
         listOf(
             tool(
+                "get_datetime",
+                "Get the current date, weekday, time and time zone. Use for anything about today, tomorrow, deadlines or scheduling."
+            ),
+            tool(
+                "calendar_list_events",
+                "List the user's upcoming Google Calendar events (needs Google connected in Settings).",
+                mapOf("days" to prop("integer", "how many days ahead to look, default 7")),
+                emptyList()
+            ),
+            tool(
+                "calendar_create_event",
+                "Add an event to the user's Google Calendar. Times are local ISO format like 2026-12-14T15:00:00.",
+                mapOf(
+                    "title" to prop("string", "event title"),
+                    "start" to prop("string", "start, local ISO datetime"),
+                    "end" to prop("string", "end, local ISO datetime"),
+                    "description" to prop("string", "optional notes"),
+                    "location" to prop("string", "optional place")
+                ),
+                listOf("title", "start", "end")
+            ),
+            tool(
+                "gmail_search",
+                "Search the user's Gmail. Uses Gmail search syntax, e.g. is:unread, from:bob, newer_than:2d. Returns ids, senders, subjects and snippets.",
+                mapOf(
+                    "query" to prop("string", "Gmail search query, empty for latest mail"),
+                    "count" to prop("integer", "how many results, default 5, max 15")
+                )
+            ),
+            tool(
+                "gmail_read",
+                "Read the full text of one email by id from gmail_search.",
+                mapOf("message_id" to prop("string", "id from gmail_search")),
+                listOf("message_id")
+            ),
+            tool(
+                "gmail_send",
+                "Send an email from the user's Gmail. The user is asked to confirm first.",
+                mapOf(
+                    "to" to prop("string", "recipient email address"),
+                    "subject" to prop("string", "subject line"),
+                    "body" to prop("string", "plain text body")
+                ),
+                listOf("to", "subject", "body")
+            ),
+            tool(
                 "read_screen",
                 "Re-read the current screen as a node list. Use after the screen changed without your action."
             ),

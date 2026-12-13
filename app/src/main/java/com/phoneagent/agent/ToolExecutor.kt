@@ -10,6 +10,8 @@ import com.phoneagent.PhoneAgentApp
 import com.phoneagent.core.AgentHub
 import com.phoneagent.data.ActionLogEntity
 import com.phoneagent.data.PinVault
+import com.phoneagent.google.GoogleAccess
+import com.phoneagent.google.GoogleApi
 import com.phoneagent.messaging.IncomingMsg
 import com.phoneagent.messaging.Inbox
 import com.phoneagent.messaging.MessagingManager
@@ -90,10 +92,47 @@ class ToolExecutor(private val app: PhoneAgentApp) {
         "send_message" -> sendMessage(a)
         "reply_to_last" -> replyLast(a.optString("text"))
         "unlock_phone" -> unlock(a.optString("passphrase"))
+        "get_datetime" -> Result(
+            java.time.ZonedDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, yyyy-MM-dd HH:mm (zzzz)"))
+        )
+        "calendar_list_events" -> google { GoogleApi.listEvents(it, a.optInt("days", 7)) }
+        "calendar_create_event" -> {
+            val title = a.optString("title")
+            confirmOr("Add calendar event", "$title\n${a.optString("start")} to ${a.optString("end")}")
+                ?: google {
+                    GoogleApi.createEvent(it, title, a.optString("start"), a.optString("end"), a.optString("description"), a.optString("location"))
+                }
+        }
+        "gmail_search" -> google { GoogleApi.searchEmails(it, a.optString("query"), a.optInt("count", 5)) }
+        "gmail_read" -> google { GoogleApi.readEmail(it, a.optString("message_id")) }
+        "gmail_send" -> {
+            val to = a.optString("to")
+            confirmOr("Send email", "To: $to\nSubject: ${a.optString("subject")}\n\n${a.optString("body").take(400)}")
+                ?: google { GoogleApi.sendEmail(it, to, a.optString("subject"), a.optString("body")) }
+        }
         else -> Result("Error: unknown tool $name")
     }
 
     // ---------- helpers ----------
+
+    private suspend fun google(block: suspend (String) -> String): Result {
+        if (!settings.googleConnected) {
+            return Result("Error: Google isn't connected. Ask the user to connect it in Settings > Google account.")
+        }
+        return when (val r = GoogleAccess.authorize(app)) {
+            is GoogleAccess.AuthResult.Token -> Result(block(r.token))
+            is GoogleAccess.AuthResult.NeedsUi ->
+                Result("Error: Google needs the user to sign in again. Ask them to reconnect in Settings > Google account.")
+            is GoogleAccess.AuthResult.Failed -> Result("Error: Google auth failed: ${r.message}")
+        }
+    }
+
+    /** Asks the user to confirm unless auto-send is on. Null means go ahead. */
+    private suspend fun confirmOr(title: String, detail: String): Result? {
+        if (settings.autoSend) return null
+        AgentHub.setStatus("Waiting for your confirmation...")
+        return if (AgentHub.askConfirm(title, detail)) null else Result("DECLINED by user: $title")
+    }
 
     private fun noService() = Result("Error: accessibility service is off. Enable PhoneAgent in Accessibility settings.")
 

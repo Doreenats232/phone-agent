@@ -27,6 +27,19 @@ class AppSettings(context: Context) {
     private fun putStr(key: String, value: String) = prefs.edit().putString(key, value).apply()
     private fun putBool(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 
+    // ---- Google account ----
+    var googleConnected: Boolean
+        get() = bool("google_on", false)
+        set(value) {
+            putBool("google_on", value)
+        }
+
+    var googleEmail: String
+        get() = str("google_email", "")
+        set(value) {
+            putStr("google_email", value)
+        }
+
     // ---- AI brain ----
     var baseUrl: String
         get() = str("base_url", "https://api.openai.com/v1")
