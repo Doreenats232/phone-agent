@@ -1,5 +1,8 @@
 package com.phoneagent.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +51,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import com.phoneagent.ui.theme.Gold
+import com.phoneagent.ui.theme.GoldDeep
+import com.phoneagent.ui.theme.GoldSoft
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,7 +78,8 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("PhoneAgent", fontWeight = FontWeight.SemiBold) },
+                title = { Text("PHONEAGENT", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, letterSpacing = 4.sp, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium) },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 actions = {
                     IconButton(onClick = onHistory) {
                         Icon(Icons.Default.History, contentDescription = "History")
@@ -83,7 +91,7 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+        Column(modifier = Modifier.padding(padding).fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF14110A), Color(0xFF08080A), Color(0xFF08080A))))) {
             StatusBar(status = status, running = running, onStop = { vm.stop() })
 
             LazyColumn(
@@ -106,28 +114,53 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Ask me to do anything...") },
+                    placeholder = { Text("Ask me to do anything...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     maxLines = 4,
-                    shape = RoundedCornerShape(24.dp)
+                    shape = RoundedCornerShape(28.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        cursorColor = MaterialTheme.colorScheme.primary
+                    )
                 )
-                IconButton(onClick = { vm.toggleMic() }) {
+                Spacer(Modifier.width(8.dp))
+                val goldBrush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(GoldSoft, Gold, GoldDeep))
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(if (listening) androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFFF8A8A), Color(0xFFD94F4F))) else goldBrush, androidx.compose.foundation.shape.CircleShape)
+                        .clickable { vm.toggleMic() },
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = if (listening) Icons.Default.MicOff else Icons.Default.Mic,
                         contentDescription = "Voice input",
-                        tint = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        tint = Color(0xFF1A1405)
                     )
                 }
-                IconButton(
-                    onClick = {
-                        val text = input.trim()
-                        if (text.isNotEmpty()) {
-                            vm.send(text)
-                            input = ""
-                        }
-                    },
-                    enabled = input.isNotBlank() && !running
+                Spacer(Modifier.width(8.dp))
+                val canSend = input.isNotBlank() && !running
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.CircleShape)
+                        .border(1.dp, if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+                        .clickable(enabled = canSend) {
+                            val text = input.trim()
+                            if (text.isNotEmpty()) {
+                                vm.send(text)
+                                input = ""
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Send",
+                        tint = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -184,12 +217,20 @@ private fun Bubble(line: ChatLine) {
     ) {
         Surface(
             color = container,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(
+                topStart = 20.dp, topEnd = 20.dp,
+                bottomStart = if (isUser) 20.dp else 4.dp,
+                bottomEnd = if (isUser) 4.dp else 20.dp
+            ),
+            border = if (isTool) null else androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (isUser) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+            ),
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
             Text(
                 text = line.text,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                 style = if (isTool) {
                     MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                 } else {
@@ -207,11 +248,12 @@ private fun EmptyHint(onExample: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("What should I do?", style = MaterialTheme.typography.titleLarge)
+        Text("At your service.", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Type or speak. Say \"Hey Phone\" from anywhere, or try:",
-            style = MaterialTheme.typography.bodyMedium
+            "Type or speak. Say your wake word from anywhere, or try:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         listOf(
             "Open WhatsApp and read my latest messages",
