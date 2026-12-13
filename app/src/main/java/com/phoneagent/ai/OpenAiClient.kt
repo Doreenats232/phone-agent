@@ -46,7 +46,7 @@ class OpenAiClient(private val settings: AppSettings) {
             }
 
             val request = Request.Builder()
-                .url(settings.baseUrl + "/chat/completions")
+                .url(settings.baseUrl.trim().trimEnd('/') + "/chat/completions")
                 .addHeader("Authorization", "Bearer $key")
                 .addHeader("Content-Type", "application/json")
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
