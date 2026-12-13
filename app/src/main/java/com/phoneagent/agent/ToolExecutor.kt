@@ -13,6 +13,8 @@ import com.phoneagent.data.PinVault
 import com.phoneagent.core.GalleryImage
 import com.phoneagent.core.MediaItem
 import com.phoneagent.files.AttachmentStore
+import com.phoneagent.tools.ContactLookup
+import com.phoneagent.tools.MapsTools
 import com.phoneagent.files.ImageUtil
 import com.phoneagent.reminders.ReminderScheduler
 import com.phoneagent.reminders.ReminderStore
@@ -114,8 +116,42 @@ class ToolExecutor(private val app: PhoneAgentApp) {
         }
         "gmail_search" -> google { GoogleApi.searchEmails(it, a.optString("query"), a.optInt("count", 5)) }
         "gmail_read" -> google { GoogleApi.readEmail(it, a.optString("message_id")) }
+        "find_contact" -> {
+            if (!ContactLookup.hasPermission(app)) Result("Error: Contacts permission not granted. Ask the user to allow it in Settings.")
+            else Result(ContactLookup.describe(ContactLookup.find(app, a.optString("name"))))
+        }
+        "call_phone" -> {
+            val to = a.optString("to").trim()
+            val number = if (to.any { it.isLetter() }) {
+                if (!ContactLookup.hasPermission(app)) return Result("Error: Contacts permission not granted.")
+                val hit = ContactLookup.find(app, to).firstOrNull { it.phones.isNotEmpty() }
+                    ?: return Result("Error: no contact with a phone number matches \"$to\".")
+                hit.phones.first()
+            } else to
+            if (MapsTools.dial(app, number)) Result("Opened the dialer with $number. The user taps the call button.") else Result("Error: couldn't open the dialer.")
+        }
+        "navigate" -> {
+            val dest = a.optString("destination")
+            if (MapsTools.navigate(app, dest, a.optString("mode", "driving"))) Result("Started navigation to \"$dest\" in Google Maps.")
+            else Result("Error: couldn't open Google Maps.")
+        }
+        "show_on_map" -> if (MapsTools.search(app, a.optString("query"))) Result("Opened the map search for \"${a.optString("query")}\".") else Result("Error: couldn't open Google Maps.")
+        "get_location" -> {
+            val loc = MapsTools.lastKnown(app)
+            if (loc == null) Result("Error: location unavailable. Ask the user to allow Location in Settings and turn on GPS.")
+            else Result(MapsTools.describe(app, loc))
+        }
         "gmail_send" -> {
-            val to = a.optString("to")
+            var to = a.optString("to").trim()
+            if (!to.contains("@")) {
+                if (!ContactLookup.hasPermission(app)) return Result("Error: \"$to\" isn't an email address and Contacts permission isn't granted.")
+                val emails = ContactLookup.find(app, to).flatMap { it.emails }.distinct()
+                to = when (emails.size) {
+                    0 -> return Result("Error: no email address found for \"$to\". Ask the user for the address.")
+                    1 -> emails.first()
+                    else -> return Result("Error: several emails match \"$to\": ${emails.joinToString()}. Ask the user which one.")
+                }
+            }
             val names = a.optJSONArray("attachments")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
             val files = names.map { n -> AttachmentStore.get(app, n) ?: return Result("Error: no attached file named \"$n\". Use list_files.") }
             if (files.sumOf { it.length() } > 15L * 1024 * 1024) return Result("Error: attachments are over 15 MB total.")

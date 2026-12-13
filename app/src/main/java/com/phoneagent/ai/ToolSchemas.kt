@@ -165,6 +165,34 @@ object ToolSchemas {
                 mapOf("days" to prop("integer", "how many days ahead, default 60"))
             ),
             tool(
+                "find_contact",
+                "Look up a contact by name in the phone's contacts. Returns phone numbers and emails.",
+                mapOf("name" to prop("string", "name or part of a name")),
+                listOf("name")
+            ),
+            tool(
+                "call_phone",
+                "Open the phone dialer with a number or contact name filled in (the user taps call).",
+                mapOf("to" to prop("string", "phone number or contact name")),
+                listOf("to")
+            ),
+            tool(
+                "navigate",
+                "Start turn-by-turn navigation to a place in Google Maps.",
+                mapOf(
+                    "destination" to prop("string", "place name or address"),
+                    "mode" to prop("string", "travel mode", listOf("driving", "walking", "bicycling", "motorcycle", "transit"))
+                ),
+                listOf("destination")
+            ),
+            tool(
+                "show_on_map",
+                "Search for places on the map, e.g. 'pharmacy' or 'coffee near me'. Opens Google Maps.",
+                mapOf("query" to prop("string", "what to search for")),
+                listOf("query")
+            ),
+            tool("get_location", "Get the phone's current location (coordinates and address). Needs the Location permission."),
+            tool(
                 "read_screen",
                 "Re-read the current screen as a node list. Use after the screen changed without your action."
             ),

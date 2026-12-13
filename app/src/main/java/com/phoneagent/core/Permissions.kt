@@ -64,6 +64,13 @@ object Permissions {
                 null
             ),
             PermItem(
+                "Location",
+                "Navigation and \"where am I\"",
+                granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION),
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                null
+            ),
+            PermItem(
                 "Notifications",
                 "Alerts and new-app notices",
                 Build.VERSION.SDK_INT < 33 || granted(ctx, Manifest.permission.POST_NOTIFICATIONS),
