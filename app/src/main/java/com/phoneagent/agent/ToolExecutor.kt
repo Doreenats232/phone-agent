@@ -195,6 +195,7 @@ class ToolExecutor(private val app: PhoneAgentApp) {
             if (files.isEmpty()) "No files found." else files.joinToString("\n") { f -> "id=${f.id} | ${f.name} | ${f.mime.substringAfterLast('/')} | ${f.modified}" }
         }
         "drive_show_images" -> driveShowImages(a)
+        "drive_view_image" -> driveViewImage(a)
         "drive_download" -> google {
             val (name, data) = GoogleApi.driveDownload(it, a.optString("file_id"))
             val stored = AttachmentStore.put(app, name, data)
@@ -285,20 +286,32 @@ class ToolExecutor(private val app: PhoneAgentApp) {
             "No pictures found in Drive."
         } else {
             val images = mutableListOf<GalleryImage>()
+            val ids = mutableListOf<String>()
             for (f in files) {
                 if (f.size > 12L * 1024 * 1024) continue
                 val data = runCatching { GoogleApi.driveBytes(token, f.id) }.getOrNull() ?: continue
-                val b64 = ImageUtil.thumbBase64(data, 520) ?: continue
+                val b64 = ImageUtil.thumbBase64(data, 900) ?: continue
                 images += GalleryImage(f.name, b64)
+                ids += f.id
             }
             if (images.isEmpty()) {
                 "Found pictures but couldn't load previews."
             } else {
                 AgentHub.showMedia(MediaItem.Gallery("Google Drive pictures", images))
                 bringAppToFront()
-                "Showing ${images.size} picture(s) in the app: ${images.joinToString { it.name }}"
+                "Showing ${images.size} picture(s) in the app: ${images.indices.joinToString { i -> "${images[i].name} (id=${ids[i]})" }}. Use drive_view_image to look at one."
             }
         }
+    }
+
+    private suspend fun driveViewImage(a: JSONObject): Result {
+        if (!settings.googleConnected) return Result("Error: Google isn't connected. Ask the user to connect it in Settings > Google account.")
+        val auth = GoogleAccess.authorize(app)
+        if (auth !is GoogleAccess.AuthResult.Token) return Result("Error: Google needs reconnecting in Settings > Google account.")
+        val (name, data) = GoogleApi.driveDownload(auth.token, a.optString("file_id"))
+        val b64 = ImageUtil.thumbBase64(data, 1024) ?: return Result("Error: that file isn't a readable image.")
+        AgentHub.showMedia(MediaItem.Gallery(name, listOf(GalleryImage(name, b64))))
+        return Result("Loaded picture \"$name\". Look at it and answer the user's question.", image = b64)
     }
 
     private fun setReminder(a: JSONObject): Result {

@@ -16,13 +16,13 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 object Notifier {
-    fun post(ctx: Context, id: Int, title: String, text: String) {
+    fun post(ctx: Context, id: Int, title: String, text: String, snoozeTitle: String? = null, snoozeNote: String = "") {
         val open = PendingIntent.getActivity(
             ctx, id,
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val n = NotificationCompat.Builder(ctx, PhoneAgentApp.CH_REMINDER)
+        val builder = NotificationCompat.Builder(ctx, PhoneAgentApp.CH_REMINDER)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(title)
             .setContentText(text)
@@ -30,7 +30,18 @@ object Notifier {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .build()
+        if (snoozeTitle != null) {
+            fun snoozeIntent(minutes: Int, code: Int) = PendingIntent.getBroadcast(
+                ctx, id * 10 + code,
+                Intent(ctx, ReminderReceiver::class.java).setAction(ReminderReceiver.ACTION_SNOOZE)
+                    .putExtra("title", snoozeTitle).putExtra("note", snoozeNote)
+                    .putExtra("minutes", minutes).putExtra("nid", id),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Snooze 10 min", snoozeIntent(10, 1))
+            builder.addAction(0, "Snooze 1 hour", snoozeIntent(60, 2))
+        }
+        val n = builder.build()
         try {
             NotificationManagerCompat.from(ctx).notify(id, n)
         } catch (_: SecurityException) {
@@ -39,10 +50,25 @@ object Notifier {
 }
 
 class ReminderReceiver : BroadcastReceiver() {
+    companion object {
+        const val ACTION_SNOOZE = "com.phoneagent.SNOOZE"
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_SNOOZE) {
+            val minutes = intent.getIntExtra("minutes", 10)
+            val title = intent.getStringExtra("title").orEmpty()
+            val note = intent.getStringExtra("note").orEmpty()
+            val nid = intent.getIntExtra("nid", -1)
+            val at = System.currentTimeMillis() + minutes * 60_000L
+            val snoozed = ReminderStore.add(context, title, at, "none", note)
+            ReminderScheduler.schedule(context, snoozed)
+            runCatching { NotificationManagerCompat.from(context).cancel(nid) }
+            return
+        }
         val id = intent.getIntExtra("id", -1)
         val r = ReminderStore.all(context).firstOrNull { it.id == id } ?: return
-        Notifier.post(context, id, "Reminder", if (r.note.isBlank()) r.title else "${r.title}\n${r.note}")
+        Notifier.post(context, id, "Reminder", if (r.note.isBlank()) r.title else "${r.title}\n${r.note}", r.title, r.note)
         val next = ReminderStore.nextTime(r.whenMillis, r.repeat)
         if (next != null) {
             val updated = r.copy(whenMillis = next)

@@ -80,6 +80,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun attachBase64(b64: String) {
+        _attached.value = b64
+    }
+
     fun clearAttachment() {
         _attached.value = null
     }

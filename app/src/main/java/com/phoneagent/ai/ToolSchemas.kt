@@ -120,6 +120,12 @@ object ToolSchemas {
                 )
             ),
             tool(
+                "drive_view_image",
+                "Load one picture from Google Drive (file_id from drive_list or drive_show_images) so you can look at it and answer questions about it. Also shows it in the app.",
+                mapOf("file_id" to prop("string", "Drive file id of an image")),
+                listOf("file_id")
+            ),
+            tool(
                 "drive_download",
                 "Download a Drive file (by file_id from drive_list) to the phone's Downloads folder. Docs, Sheets and Slides come as PDF.",
                 mapOf("file_id" to prop("string", "Drive file id")),

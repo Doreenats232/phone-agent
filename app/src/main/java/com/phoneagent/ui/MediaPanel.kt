@@ -9,6 +9,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,10 +53,11 @@ import com.phoneagent.core.MediaItem
 
 /** In-app media screen: a YouTube player or a picture gallery, shown above the chat or the call orb. */
 @Composable
-fun MediaPanel(modifier: Modifier = Modifier) {
+fun MediaPanel(modifier: Modifier = Modifier, onAsk: ((String) -> Unit)? = null) {
     val media by AgentHub.media.collectAsState()
     val item = media ?: return
     val ctx = LocalContext.current
+    var enlarged by remember { mutableStateOf<com.phoneagent.core.GalleryImage?>(null) }
 
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -110,6 +114,7 @@ fun MediaPanel(modifier: Modifier = Modifier) {
                                     contentDescription = img.name,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.height(170.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                        .clickable { enlarged = img }
                                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                                 )
                             }
@@ -123,6 +128,42 @@ fun MediaPanel(modifier: Modifier = Modifier) {
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+    enlarged?.let { EnlargedPicture(it, onAsk) { enlarged = null } }
+}
+
+@Composable
+private fun EnlargedPicture(img: com.phoneagent.core.GalleryImage, onAsk: ((String) -> Unit)?, onClose: () -> Unit) {
+    val bmp = remember(img.b64) {
+        runCatching {
+            val bytes = Base64.decode(img.b64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xEE000000)).clickable { onClose() },
+            contentAlignment = Alignment.Center
+        ) {
+            if (bmp != null) {
+                Image(bitmap = bmp, contentDescription = img.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().padding(12.dp))
+            }
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(img.name, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.bodyMedium)
+                if (onAsk != null) {
+                    androidx.compose.material3.Button(onClick = {
+                        onAsk(img.b64)
+                        onClose()
+                    }) { Text("Ask about this picture") }
                 }
             }
         }
