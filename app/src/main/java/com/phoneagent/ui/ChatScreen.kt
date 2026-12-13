@@ -1,5 +1,18 @@
 package com.phoneagent.ui
 
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,9 +65,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
-import com.phoneagent.ui.theme.Gold
-import com.phoneagent.ui.theme.GoldDeep
-import com.phoneagent.ui.theme.GoldSoft
+import com.phoneagent.ui.theme.Violet
+import com.phoneagent.ui.theme.VioletDeep
+import com.phoneagent.ui.theme.VioletSoft
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,6 +80,8 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
     val status by vm.status.collectAsState()
     val running by vm.running.collectAsState()
     val listening by vm.listening.collectAsState()
+    val attached by vm.attached.collectAsState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.attachImage(uri) }
     var input by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -78,9 +93,12 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("PHONEAGENT", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, letterSpacing = 4.sp, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium) },
+                title = { Text("PhoneAgent", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onBackground) },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 actions = {
+                    IconButton(onClick = { vm.startCall() }) {
+                        Icon(Icons.Default.Call, contentDescription = "Voice call", tint = MaterialTheme.colorScheme.primary)
+                    }
                     IconButton(onClick = onHistory) {
                         Icon(Icons.Default.History, contentDescription = "History")
                     }
@@ -91,7 +109,7 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF14110A), Color(0xFF08080A), Color(0xFF08080A))))) {
+        Column(modifier = Modifier.padding(padding).fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1A1236), Color(0xFF0F0A1F), Color(0xFF0F0A1F))))) {
             StatusBar(status = status, running = running, onStop = { vm.stop() })
 
             LazyColumn(
@@ -106,10 +124,36 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                 items(messages) { line -> Bubble(line) }
             }
 
+            val thumb = rememberThumb(attached)
+            if (thumb != null) {
+                Box(modifier = Modifier.padding(start = 14.dp, top = 6.dp)) {
+                    Image(
+                        bitmap = thumb,
+                        contentDescription = "Attached image",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(72.dp).clip(RoundedCornerShape(14.dp))
+                    )
+                    Box(
+                        modifier = Modifier.align(Alignment.TopEnd).size(22.dp)
+                            .background(Color(0xFF000000).copy(alpha = 0.65f), androidx.compose.foundation.shape.CircleShape)
+                            .clickable { vm.clearAttachment() },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Default.Close, contentDescription = "Remove image", tint = Color.White, modifier = Modifier.size(14.dp)) }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
+                        .clickable { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Default.Image, contentDescription = "Attach image", tint = MaterialTheme.colorScheme.primary) }
+                Spacer(Modifier.width(8.dp))
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
@@ -126,7 +170,7 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                     )
                 )
                 Spacer(Modifier.width(8.dp))
-                val goldBrush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(GoldSoft, Gold, GoldDeep))
+                val goldBrush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(VioletSoft, Violet, VioletDeep))
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -137,11 +181,11 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                     Icon(
                         imageVector = if (listening) Icons.Default.MicOff else Icons.Default.Mic,
                         contentDescription = "Voice input",
-                        tint = Color(0xFF1A1405)
+                        tint = Color.White
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                val canSend = input.isNotBlank() && !running
+                val canSend = (input.isNotBlank() || attached != null) && !running
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -149,7 +193,7 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                         .border(1.dp, if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
                         .clickable(enabled = canSend) {
                             val text = input.trim()
-                            if (text.isNotEmpty()) {
+                            if (text.isNotEmpty() || attached != null) {
                                 vm.send(text)
                                 input = ""
                             }
@@ -228,16 +272,27 @@ private fun Bubble(line: ChatLine) {
             ),
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
-            Text(
-                text = line.text,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
-                style = if (isTool) {
-                    MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                } else {
-                    MaterialTheme.typography.bodyMedium
-                },
-                color = textColor
-            )
+            Column {
+                val pic = rememberThumb(line.image, 2)
+                if (pic != null) {
+                    Image(
+                        bitmap = pic,
+                        contentDescription = "Sent image",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.padding(8.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(14.dp))
+                    )
+                }
+                Text(
+                    text = line.text,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                    style = if (isTool) {
+                        MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
+                    color = textColor
+                )
+            }
         }
     }
 }
@@ -248,10 +303,10 @@ private fun EmptyHint(onExample: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("At your service.", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        Text("How can I help?", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Type or speak. Say your wake word from anywhere, or try:",
+            "Type, talk, or send a photo. Tap the call icon to talk hands-free:",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -263,5 +318,19 @@ private fun EmptyHint(onExample: (String) -> Unit) {
         ).forEach { example ->
             TextButton(onClick = { onExample(example) }) { Text(example) }
         }
+    }
+}
+
+
+@Composable
+private fun rememberThumb(b64: String?, sample: Int = 4): ImageBitmap? = remember(b64) {
+    if (b64 == null) {
+        null
+    } else {
+        runCatching {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+        }.getOrNull()
     }
 }

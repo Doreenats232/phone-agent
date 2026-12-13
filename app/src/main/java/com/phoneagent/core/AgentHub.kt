@@ -10,7 +10,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class ChatLine(
     val role: String,
     val text: String,
-    val time: Long = System.currentTimeMillis()
+    val time: Long = System.currentTimeMillis(),
+    val image: String? = null
 )
 
 class PendingConfirm(val title: String, val detail: String) {
@@ -34,8 +35,8 @@ object AgentHub {
     private val _confirm = MutableStateFlow<PendingConfirm?>(null)
     val confirm: StateFlow<PendingConfirm?> = _confirm.asStateFlow()
 
-    fun log(role: String, text: String) {
-        _messages.update { (it + ChatLine(role, text)).takeLast(300) }
+    fun log(role: String, text: String, image: String? = null) {
+        _messages.update { (it + ChatLine(role, text, image = image)).takeLast(300) }
     }
 
     fun setStatus(text: String) {

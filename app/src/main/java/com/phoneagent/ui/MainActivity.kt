@@ -73,9 +73,13 @@ fun AppRoot(vm: ChatViewModel) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     LaunchedEffect(Unit) { launcher.launch(permissions.toTypedArray()) }
 
-    BackHandler(enabled = screen != Screen.CHAT) { screen = Screen.CHAT }
+    val inCall by vm.inCall.collectAsState()
+    BackHandler(enabled = inCall) { vm.endCall() }
+    BackHandler(enabled = screen != Screen.CHAT && !inCall) { screen = Screen.CHAT }
 
-    when (screen) {
+    if (inCall) {
+        CallScreen(vm)
+    } else when (screen) {
         Screen.CHAT -> ChatScreen(
             vm = vm,
             onSettings = { screen = Screen.SETTINGS },

@@ -15,6 +15,7 @@ class Speaker(context: Context, private val settings: AppSettings) : TextToSpeec
 
     private val tts = TextToSpeech(context.applicationContext, this)
     @Volatile private var ready = false
+    @Volatile var forceSpeak = false
     private val queue = mutableListOf<String>()
 
     override fun onInit(status: Int) {
@@ -28,7 +29,7 @@ class Speaker(context: Context, private val settings: AppSettings) : TextToSpeec
     }
 
     fun speak(text: String) {
-        if (!settings.speakReplies || text.isBlank()) return
+        if ((!settings.speakReplies && !forceSpeak) || text.isBlank()) return
         val clip = text.take(600)
         synchronized(queue) {
             if (!ready) {
@@ -37,6 +38,12 @@ class Speaker(context: Context, private val settings: AppSettings) : TextToSpeec
             }
         }
         tts.speak(clip, TextToSpeech.QUEUE_FLUSH, null, "pa-${System.nanoTime()}")
+    }
+
+    fun isSpeaking(): Boolean = ready && tts.isSpeaking
+
+    fun stopNow() {
+        runCatching { tts.stop() }
     }
 
     fun shutdown() {

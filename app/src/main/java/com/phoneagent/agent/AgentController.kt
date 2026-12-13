@@ -27,29 +27,33 @@ class AgentController(private val app: PhoneAgentApp) {
     @Volatile private var job: Job? = null
     @Volatile private var stopRequested = false
     @Volatile private var pendingImage: String? = null
+    @Volatile private var currentUserMsg: JSONObject? = null
 
     fun isRunning(): Boolean = job?.isActive == true
 
     /** Starts a new task. [source] is one of chat, overlay, voice. Voice replies are spoken aloud. */
-    fun submit(text: String, source: String) {
-        val clean = text.trim()
+    fun submit(text: String, source: String, imageBase64: String? = null) {
+        var clean = text.trim()
+        if (clean.isEmpty() && imageBase64 != null) clean = "Look at this image and help me with it."
         if (clean.isEmpty()) return
         if (isRunning()) {
             AgentHub.log("system", "Agent is busy. Press Stop first.")
             return
         }
         stopRequested = false
-        AgentHub.log("user", clean)
+        AgentHub.log("user", clean, imageBase64)
         AgentHub.setRunning(true)
         job = scope.launch {
             try {
-                runLoop(clean, source)
+                runLoop(clean, source, imageBase64)
             } catch (e: CancellationException) {
                 AgentHub.log("system", "Stopped.")
                 throw e
             } catch (e: Exception) {
                 report("Sorry, something went wrong: ${e.message}", source)
             } finally {
+                if (imageBase64 != null) currentUserMsg?.put("content", "$clean [an image was attached earlier]")
+                currentUserMsg = null
                 repairHistory()
                 pendingImage = null
                 AgentHub.resolveConfirm(false)
@@ -68,8 +72,22 @@ class AgentController(private val app: PhoneAgentApp) {
         AgentHub.setStatus("Stopping...")
     }
 
-    private suspend fun runLoop(userText: String, source: String) {
-        history += JSONObject().put("role", "user").put("content", userText)
+    private suspend fun runLoop(userText: String, source: String, imageBase64: String? = null) {
+        val userContent: Any = if (imageBase64 == null) {
+            userText
+        } else {
+            JSONArray()
+                .put(JSONObject().put("type", "text").put("text", userText))
+                .put(
+                    JSONObject().put("type", "image_url").put(
+                        "image_url",
+                        JSONObject().put("url", "data:image/jpeg;base64,$imageBase64")
+                    )
+                )
+        }
+        val userMsg = JSONObject().put("role", "user").put("content", userContent)
+        currentUserMsg = userMsg
+        history += userMsg
 
         for (step in 1..MAX_STEPS) {
             if (stopRequested) return
@@ -171,6 +189,7 @@ class AgentController(private val app: PhoneAgentApp) {
             - Never enter card or bank details, never complete purchases or payments, never delete data unless the user clearly asked, and never work inside banking or payment apps (they are blocked).
             - Work step by step. If an action fails twice, try another approach or explain the problem.
             - When the goal is done, or you need the user's decision, call finish with a short, natural answer. Voice answers are read aloud, so keep them to two sentences.
+            If the user attached an image, look at it and use it. Questions about the image can be answered directly with finish, no phone actions needed.
             Do not invent screen content. Rely on the observation.
         """.trimIndent()
     }
