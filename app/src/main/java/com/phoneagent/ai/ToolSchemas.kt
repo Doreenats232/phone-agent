@@ -77,9 +77,92 @@ object ToolSchemas {
                 mapOf(
                     "to" to prop("string", "recipient email address"),
                     "subject" to prop("string", "subject line"),
-                    "body" to prop("string", "plain text body")
+                    "body" to prop("string", "plain text body"),
+                    "attachments" to JSONObject().put("type", "array")
+                        .put("items", JSONObject().put("type", "string"))
+                        .put("description", "optional file names from list_files to attach")
                 ),
                 listOf("to", "subject", "body")
+            ),
+            tool(
+                "youtube_search",
+                "Search YouTube for videos (needs Google connected). Returns video ids, titles and channels.",
+                mapOf("query" to prop("string", "what to search for")),
+                listOf("query")
+            ),
+            tool(
+                "youtube_play",
+                "Play a YouTube video in a player inside this app. Give a search query (plays the best match) or a video_id from youtube_search.",
+                mapOf(
+                    "query" to prop("string", "what to search for and play"),
+                    "video_id" to prop("string", "exact YouTube video id"),
+                    "title" to prop("string", "optional title to show")
+                )
+            ),
+            tool(
+                "drive_list",
+                "List or search files in the user's Google Drive, newest first.",
+                mapOf(
+                    "query" to prop("string", "part of the file name, empty for latest files"),
+                    "count" to prop("integer", "how many, default 10")
+                )
+            ),
+            tool(
+                "drive_show_images",
+                "Show a preview gallery of pictures from the user's Google Drive inside the app. Optional name filter.",
+                mapOf(
+                    "query" to prop("string", "part of the picture name, empty for latest pictures"),
+                    "count" to prop("integer", "how many, default 6, max 8")
+                )
+            ),
+            tool(
+                "drive_download",
+                "Download a Drive file (by file_id from drive_list) to the phone's Downloads folder. Docs, Sheets and Slides come as PDF.",
+                mapOf("file_id" to prop("string", "Drive file id")),
+                listOf("file_id")
+            ),
+            tool(
+                "drive_upload",
+                "Upload a file the user attached (or downloaded earlier) to Google Drive. Use list_files to see names.",
+                mapOf("name" to prop("string", "file name from list_files")),
+                listOf("name")
+            ),
+            tool(
+                "list_files",
+                "List the files the user attached in the chat or that were downloaded earlier. These names can be used for gmail_send attachments and drive_upload."
+            ),
+            tool(
+                "gmail_download_attachment",
+                "Download an email attachment (ids come from gmail_read) to the phone's Downloads folder.",
+                mapOf(
+                    "message_id" to prop("string", "email id"),
+                    "attachment_id" to prop("string", "attachment id from gmail_read"),
+                    "filename" to prop("string", "file name to save as")
+                ),
+                listOf("message_id", "attachment_id", "filename")
+            ),
+            tool(
+                "set_reminder",
+                "Set a reminder that shows a notification at a specific date and time. Time is local ISO like 2026-12-24T09:00:00.",
+                mapOf(
+                    "title" to prop("string", "what to remind about"),
+                    "when" to prop("string", "local ISO datetime"),
+                    "repeat" to prop("string", "how often to repeat", listOf("none", "daily", "weekly", "yearly")),
+                    "note" to prop("string", "optional extra text")
+                ),
+                listOf("title", "when")
+            ),
+            tool("list_reminders", "List the user's pending reminders with ids."),
+            tool(
+                "cancel_reminder",
+                "Cancel a reminder by id from list_reminders.",
+                mapOf("id" to prop("integer", "reminder id")),
+                listOf("id")
+            ),
+            tool(
+                "upcoming_special_days",
+                "List well-known special days and holidays coming up (Christmas, Easter, etc.).",
+                mapOf("days" to prop("integer", "how many days ahead, default 60"))
             ),
             tool(
                 "read_screen",

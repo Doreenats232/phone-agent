@@ -40,6 +40,12 @@ class AppSettings(context: Context) {
             putStr("google_email", value)
         }
 
+    var dailyHeadsUp: Boolean
+        get() = bool("daily_headsup", true)
+        set(value) {
+            putBool("daily_headsup", value)
+        }
+
     // ---- AI brain ----
     var baseUrl: String
         get() = str("base_url", "https://api.openai.com/v1")

@@ -39,6 +39,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _attached = MutableStateFlow<String?>(null)
     val attached: StateFlow<String?> = _attached.asStateFlow()
 
+    private val _files = MutableStateFlow<List<String>>(emptyList())
+    val files: StateFlow<List<String>> = _files.asStateFlow()
+
     private val _inCall = MutableStateFlow(false)
     val inCall: StateFlow<Boolean> = _inCall.asStateFlow()
 
@@ -52,8 +55,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun send(text: String) {
         val img = _attached.value
+        val names = _files.value
         _attached.value = null
-        phone.agent.submit(text, "chat", img)
+        _files.value = emptyList()
+        val note = if (names.isEmpty()) "" else "\n[Attached files: ${names.joinToString()}. Use these names with gmail_send or drive_upload.]"
+        phone.agent.submit(text + note, "chat", img)
+    }
+
+    fun attachFile(uri: Uri) {
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) { com.phoneagent.files.AttachmentStore.fromUri(getApplication(), uri) }
+            if (name != null) _files.value = _files.value + name else AgentHub.log("system", "Couldn't read that file (max 20 MB).")
+        }
+    }
+
+    fun removeFile(name: String) {
+        _files.value = _files.value - name
     }
 
     fun attachImage(uri: Uri) {

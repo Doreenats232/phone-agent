@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +83,9 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
     val running by vm.running.collectAsState()
     val listening by vm.listening.collectAsState()
     val attached by vm.attached.collectAsState()
+    val files by vm.files.collectAsState()
+    var menuOpen by remember { mutableStateOf(false) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.attachFile(uri) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.attachImage(uri) }
     var input by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -111,6 +116,7 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1A1236), Color(0xFF0F0A1F), Color(0xFF0F0A1F))))) {
             StatusBar(status = status, running = running, onStop = { vm.stop() })
+            MediaPanel()
 
             LazyColumn(
                 state = listState,
@@ -124,6 +130,23 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                 items(messages) { line -> Bubble(line) }
             }
 
+            if (files.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    files.forEach { f ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.clickable { vm.removeFile(f) }
+                        ) {
+                            Text("$f  ✕", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
             val thumb = rememberThumb(attached)
             if (thumb != null) {
                 Box(modifier = Modifier.padding(start = 14.dp, top = 6.dp)) {
@@ -150,9 +173,27 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                         .size(44.dp)
                         .background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
-                        .clickable { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        .clickable { menuOpen = true },
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Default.Image, contentDescription = "Attach image", tint = MaterialTheme.colorScheme.primary) }
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Attach", tint = MaterialTheme.colorScheme.primary)
+                    androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Photo") },
+                            onClick = {
+                                menuOpen = false
+                                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("File") },
+                            onClick = {
+                                menuOpen = false
+                                filePicker.launch(arrayOf("*/*"))
+                            }
+                        )
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
                 OutlinedTextField(
                     value = input,
@@ -185,7 +226,7 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                val canSend = (input.isNotBlank() || attached != null) && !running
+                val canSend = (input.isNotBlank() || attached != null || files.isNotEmpty()) && !running
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -193,7 +234,7 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
                         .border(1.dp, if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
                         .clickable(enabled = canSend) {
                             val text = input.trim()
-                            if (text.isNotEmpty() || attached != null) {
+                            if (text.isNotEmpty() || attached != null || files.isNotEmpty()) {
                                 vm.send(text)
                                 input = ""
                             }

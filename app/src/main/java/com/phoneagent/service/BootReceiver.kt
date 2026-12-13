@@ -14,6 +14,14 @@ class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as PhoneAgentApp
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            intent.action == "android.intent.action.QUICKBOOT_POWERON"
+        ) {
+            runCatching {
+                com.phoneagent.reminders.ReminderScheduler.rescheduleAll(context)
+                com.phoneagent.reminders.ReminderScheduler.scheduleDaily(context)
+            }
+        }
         if (!app.settings.voiceEnabled) return
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,

@@ -28,9 +28,12 @@ class PhoneAgentApp : Application() {
                 .apply { description = "New app detection and agent alerts" },
             NotificationChannel(CH_WAKE, "Wake-up", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Wakes the screen when the wake word is heard" },
+            NotificationChannel(CH_REMINDER, "Reminders and heads-ups", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "Your reminders and special-day heads-ups" },
             NotificationChannel(CH_OVERLAY, "Floating bubble", NotificationManager.IMPORTANCE_MIN)
                 .apply { description = "Keeps the floating assistant bubble alive" }
         ).forEach { nm.createNotificationChannel(it) }
+        runCatching { com.phoneagent.reminders.ReminderScheduler.scheduleDaily(this) }
     }
 
     companion object {
@@ -38,6 +41,7 @@ class PhoneAgentApp : Application() {
         const val CH_ALERT = "alerts"
         const val CH_WAKE = "wake"
         const val CH_OVERLAY = "overlay"
+        const val CH_REMINDER = "reminders"
         lateinit var instance: PhoneAgentApp
     }
 }

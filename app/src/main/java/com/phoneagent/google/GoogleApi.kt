@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -90,7 +91,25 @@ object GoogleApi {
         }
         var body = findBody(payload, "text/plain")
         if (body.isBlank()) body = findBody(payload, "text/html").replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ")
-        return "From: ${h("From")}\nTo: ${h("To")}\nDate: ${h("Date")}\nSubject: ${h("Subject")}\n\n${body.trim().take(3000)}"
+        val atts = mutableListOf<String>()
+        collectAttachments(payload, atts)
+        val attText = if (atts.isEmpty()) "" else "\n\nAttachments:\n" + atts.joinToString("\n")
+        return "From: ${h("From")}\nTo: ${h("To")}\nDate: ${h("Date")}\nSubject: ${h("Subject")}\n\n${body.trim().take(3000)}$attText"
+    }
+
+    private fun collectAttachments(part: JSONObject, out: MutableList<String>) {
+        val fn = part.optString("filename")
+        val aid = part.optJSONObject("body")?.optString("attachmentId").orEmpty()
+        if (fn.isNotBlank() && aid.isNotBlank()) {
+            out += "- $fn | attachment_id=$aid | ${part.optJSONObject("body")?.optLong("size") ?: 0} bytes"
+        }
+        val parts = part.optJSONArray("parts") ?: return
+        for (i in 0 until parts.length()) collectAttachments(parts.getJSONObject(i), out)
+    }
+
+    suspend fun downloadAttachment(token: String, messageId: String, attachmentId: String): ByteArray {
+        val j = get(token, url("$GMAIL/messages/$messageId/attachments/$attachmentId"))
+        return Base64.decode(j.getString("data"), Base64.URL_SAFE)
     }
 
     private fun findBody(part: JSONObject, mime: String): String {
@@ -106,13 +125,27 @@ object GoogleApi {
         return ""
     }
 
-    suspend fun sendEmail(token: String, to: String, subject: String, body: String): String {
+    suspend fun sendEmail(token: String, to: String, subject: String, body: String, files: List<java.io.File> = emptyList()): String {
         val encSubject = "=?UTF-8?B?" + Base64.encodeToString(subject.toByteArray(Charsets.UTF_8), Base64.NO_WRAP) + "?="
-        val mime = "To: $to\r\nSubject: $encSubject\r\nMIME-Version: 1.0\r\n" +
-            "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n$body"
-        val raw = Base64.encodeToString(mime.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP)
+        val sb = StringBuilder()
+        sb.append("To: $to\r\nSubject: $encSubject\r\nMIME-Version: 1.0\r\n")
+        if (files.isEmpty()) {
+            sb.append("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n$body")
+        } else {
+            val b = "pa_${System.nanoTime()}"
+            sb.append("Content-Type: multipart/mixed; boundary=\"$b\"\r\n\r\n")
+            sb.append("--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n$body\r\n")
+            for (f in files) {
+                val mime = com.phoneagent.files.AttachmentStore.mimeOf(f.name)
+                sb.append("--$b\r\nContent-Type: $mime; name=\"${f.name}\"\r\n")
+                sb.append("Content-Disposition: attachment; filename=\"${f.name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+                sb.append(Base64.encodeToString(f.readBytes(), Base64.DEFAULT)).append("\r\n")
+            }
+            sb.append("--$b--")
+        }
+        val raw = Base64.encodeToString(sb.toString().toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP)
         post(token, url("$GMAIL/messages/send"), JSONObject().put("raw", raw))
-        return "Email sent to $to."
+        return "Email sent to $to" + if (files.isEmpty()) "." else " with ${files.size} attachment(s)."
     }
 
     suspend fun listEvents(token: String, days: Int): String {
@@ -154,5 +187,89 @@ object GoogleApi {
         if (location.isNotBlank()) body.put("location", location)
         post(token, url(CAL), body)
         return "Event \"$title\" added to your calendar ($start to $end)."
+    }
+    // ---------- YouTube ----------
+
+    suspend fun youtubeSearch(token: String, query: String): List<Triple<String, String, String>> {
+        val j = get(
+            token,
+            url(
+                "https://www.googleapis.com/youtube/v3/search",
+                "part" to "snippet", "type" to "video", "maxResults" to "5",
+                "videoEmbeddable" to "true", "q" to query
+            )
+        )
+        val items = j.optJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).map {
+            val o = items.getJSONObject(it)
+            val sn = o.getJSONObject("snippet")
+            Triple(o.getJSONObject("id").getString("videoId"), sn.optString("title"), sn.optString("channelTitle"))
+        }
+    }
+
+    // ---------- Drive ----------
+
+    data class DriveFile(val id: String, val name: String, val mime: String, val modified: String, val size: Long)
+
+    private fun driveQuery(query: String, imagesOnly: Boolean): String {
+        val parts = mutableListOf("trashed=false")
+        if (imagesOnly) parts += "mimeType contains 'image/'"
+        val q = query.trim().replace("\\", "\\\\").replace("'", "\\'")
+        if (q.isNotEmpty()) parts += "name contains '$q'"
+        return parts.joinToString(" and ")
+    }
+
+    suspend fun driveFiles(token: String, query: String, count: Int, imagesOnly: Boolean): List<DriveFile> {
+        val j = get(
+            token,
+            url(
+                "https://www.googleapis.com/drive/v3/files",
+                "q" to driveQuery(query, imagesOnly),
+                "pageSize" to count.coerceIn(1, 25).toString(),
+                "orderBy" to "modifiedTime desc",
+                "fields" to "files(id,name,mimeType,modifiedTime,size)"
+            )
+        )
+        val arr = j.optJSONArray("files") ?: return emptyList()
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            DriveFile(o.getString("id"), o.optString("name"), o.optString("mimeType"), o.optString("modifiedTime").take(10), o.optLong("size", 0))
+        }
+    }
+
+    private suspend fun bytes(token: String, u: okhttp3.HttpUrl): ByteArray = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url(u).header("Authorization", "Bearer $token").build()).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("Google API ${r.code}: ${r.body?.string().orEmpty().take(200)}")
+            r.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
+    suspend fun driveBytes(token: String, id: String): ByteArray = bytes(token, url("https://www.googleapis.com/drive/v3/files/$id", "alt" to "media"))
+
+    /** Returns the file's name and bytes. Google Docs, Sheets and Slides are exported as PDF. */
+    suspend fun driveDownload(token: String, id: String): Pair<String, ByteArray> {
+        val meta = get(token, url("https://www.googleapis.com/drive/v3/files/$id", "fields" to "name,mimeType,size"))
+        val name = meta.optString("name", "file")
+        val mime = meta.optString("mimeType")
+        if (meta.optLong("size", 0) > 20L * 1024 * 1024) throw IOException("File is over 20 MB")
+        return if (mime.startsWith("application/vnd.google-apps")) {
+            val data = bytes(token, url("https://www.googleapis.com/drive/v3/files/$id/export", "mimeType" to "application/pdf"))
+            (if (name.endsWith(".pdf")) name else "$name.pdf") to data
+        } else {
+            name to bytes(token, url("https://www.googleapis.com/drive/v3/files/$id", "alt" to "media"))
+        }
+    }
+
+    suspend fun driveUpload(token: String, name: String, mime: String, data: ByteArray): String {
+        val metaBody = JSONObject().put("name", name).toString().toRequestBody("application/json; charset=UTF-8".toMediaType())
+        val fileBody = data.toRequestBody(mime.toMediaType())
+        val multipart = MultipartBody.Builder().setType("multipart/related".toMediaType()).addPart(metaBody).addPart(fileBody).build()
+        val r = call(
+            Request.Builder()
+                .url(url("https://www.googleapis.com/upload/drive/v3/files", "uploadType" to "multipart", "fields" to "id,name"))
+                .header("Authorization", "Bearer $token")
+                .post(multipart).build()
+        )
+        return "Uploaded \"${r.optString("name", name)}\" to Google Drive."
     }
 }

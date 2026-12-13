@@ -78,6 +78,8 @@ fun CallScreen(vm: ChatViewModel) {
                 Text(status, color = Color(0xFF9A8BC7), fontSize = 13.sp, textAlign = TextAlign.Center)
             }
 
+            MediaPanel()
+
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier.size(250.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }

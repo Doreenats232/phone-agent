@@ -141,6 +141,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         scope.launch { snackbar.showSnackbar(message) }
     }
 
+    var dailyOn by remember { mutableStateOf(s.dailyHeadsUp) }
     var gOn by remember { mutableStateOf(s.googleConnected) }
     var gEmail by remember { mutableStateOf(s.googleEmail) }
 
@@ -351,6 +352,21 @@ fun SettingsScreen(onBack: () -> Unit) {
                         toast("Disconnected. To fully revoke, remove PhoneAgent at myaccount.google.com/permissions")
                     }) { Text("Disconnect") }
                 }
+            }
+
+            SectionCard("Reminders & special days") {
+                SwitchRow(
+                    title = "Daily heads-up (8:00 AM)",
+                    subtitle = "A notification like \"Tomorrow is Christmas\" plus your coming calendar events.",
+                    checked = dailyOn
+                ) {
+                    dailyOn = it
+                    s.dailyHeadsUp = it
+                }
+                Text(
+                    "Ask the agent to set reminders, e.g. \"remind me on 24 Dec at 9am to buy gifts\".",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             SectionCard("Automation & safety") {

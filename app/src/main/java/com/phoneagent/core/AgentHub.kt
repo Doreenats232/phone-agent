@@ -14,6 +14,13 @@ data class ChatLine(
     val image: String? = null
 )
 
+data class GalleryImage(val name: String, val b64: String)
+
+sealed class MediaItem {
+    data class Video(val id: String, val title: String) : MediaItem()
+    data class Gallery(val title: String, val images: List<GalleryImage>) : MediaItem()
+}
+
 class PendingConfirm(val title: String, val detail: String) {
     internal val result = CompletableDeferred<Boolean>()
 }
@@ -31,6 +38,17 @@ object AgentHub {
 
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
+
+    private val _media = MutableStateFlow<MediaItem?>(null)
+    val media: StateFlow<MediaItem?> = _media.asStateFlow()
+
+    fun showMedia(item: MediaItem) {
+        _media.value = item
+    }
+
+    fun closeMedia() {
+        _media.value = null
+    }
 
     private val _confirm = MutableStateFlow<PendingConfirm?>(null)
     val confirm: StateFlow<PendingConfirm?> = _confirm.asStateFlow()

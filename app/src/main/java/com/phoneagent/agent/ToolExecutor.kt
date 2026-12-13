@@ -10,6 +10,14 @@ import com.phoneagent.PhoneAgentApp
 import com.phoneagent.core.AgentHub
 import com.phoneagent.data.ActionLogEntity
 import com.phoneagent.data.PinVault
+import com.phoneagent.core.GalleryImage
+import com.phoneagent.core.MediaItem
+import com.phoneagent.files.AttachmentStore
+import com.phoneagent.files.ImageUtil
+import com.phoneagent.reminders.ReminderScheduler
+import com.phoneagent.reminders.ReminderStore
+import com.phoneagent.reminders.SpecialDays
+import com.phoneagent.ui.MainActivity
 import com.phoneagent.google.GoogleAccess
 import com.phoneagent.google.GoogleApi
 import com.phoneagent.messaging.IncomingMsg
@@ -107,9 +115,62 @@ class ToolExecutor(private val app: PhoneAgentApp) {
         "gmail_read" -> google { GoogleApi.readEmail(it, a.optString("message_id")) }
         "gmail_send" -> {
             val to = a.optString("to")
-            confirmOr("Send email", "To: $to\nSubject: ${a.optString("subject")}\n\n${a.optString("body").take(400)}")
-                ?: google { GoogleApi.sendEmail(it, to, a.optString("subject"), a.optString("body")) }
+            val names = a.optJSONArray("attachments")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
+            val files = names.map { n -> AttachmentStore.get(app, n) ?: return Result("Error: no attached file named \"$n\". Use list_files.") }
+            if (files.sumOf { it.length() } > 15L * 1024 * 1024) return Result("Error: attachments are over 15 MB total.")
+            confirmOr(
+                "Send email",
+                "To: $to\nSubject: ${a.optString("subject")}\n" +
+                    (if (files.isNotEmpty()) "Attachments: ${names.joinToString()}\n" else "") +
+                    "\n${a.optString("body").take(400)}"
+            ) ?: google { GoogleApi.sendEmail(it, to, a.optString("subject"), a.optString("body"), files) }
         }
+        "gmail_download_attachment" -> google {
+            val data = GoogleApi.downloadAttachment(it, a.optString("message_id"), a.optString("attachment_id"))
+            val name = AttachmentStore.put(app, a.optString("filename", "attachment"), data)
+            val where = AttachmentStore.saveToDownloads(app, name, data)
+            "Saved $name to $where (${data.size / 1024} KB). It is also available by name for upload or email."
+        }
+        "youtube_search" -> google {
+            val hits = GoogleApi.youtubeSearch(it, a.optString("query"))
+            if (hits.isEmpty()) "No videos found." else hits.joinToString("\n") { h -> "id=${h.first} | ${h.second} | ${h.third}" }
+        }
+        "youtube_play" -> youtubePlay(a)
+        "drive_list" -> google {
+            val files = GoogleApi.driveFiles(it, a.optString("query"), a.optInt("count", 10), false)
+            if (files.isEmpty()) "No files found." else files.joinToString("\n") { f -> "id=${f.id} | ${f.name} | ${f.mime.substringAfterLast('/')} | ${f.modified}" }
+        }
+        "drive_show_images" -> driveShowImages(a)
+        "drive_download" -> google {
+            val (name, data) = GoogleApi.driveDownload(it, a.optString("file_id"))
+            val stored = AttachmentStore.put(app, name, data)
+            val where = AttachmentStore.saveToDownloads(app, stored, data)
+            "Saved $stored to $where (${data.size / 1024} KB). It is also available by name for upload or email."
+        }
+        "drive_upload" -> {
+            val f = AttachmentStore.get(app, a.optString("name"))
+                ?: return Result("Error: no file named \"${a.optString("name")}\". Use list_files.")
+            google { GoogleApi.driveUpload(it, f.name, AttachmentStore.mimeOf(f.name), f.readBytes()) }
+        }
+        "list_files" -> {
+            val files = AttachmentStore.list(app)
+            Result(if (files.isEmpty()) "No attached or downloaded files." else files.joinToString("\n") { f -> "${f.name} (${f.length() / 1024} KB)" })
+        }
+        "set_reminder" -> setReminder(a)
+        "list_reminders" -> {
+            val rs = ReminderStore.all(app).sortedBy { it.whenMillis }
+            Result(
+                if (rs.isEmpty()) "No reminders." else rs.joinToString("\n") { r ->
+                    "id=${r.id} | ${ReminderStore.format(r.whenMillis)} | ${r.title}" + if (r.repeat != "none") " (repeats ${r.repeat})" else ""
+                }
+            )
+        }
+        "cancel_reminder" -> {
+            val id = a.optInt("id", -1)
+            ReminderScheduler.cancel(app, id)
+            Result(if (ReminderStore.remove(app, id)) "Reminder cancelled." else "Error: no reminder with id $id.")
+        }
+        "upcoming_special_days" -> Result(SpecialDays.upcoming(java.time.LocalDate.now(), a.optInt("days", 60)))
         else -> Result("Error: unknown tool $name")
     }
 
@@ -125,6 +186,71 @@ class ToolExecutor(private val app: PhoneAgentApp) {
                 Result("Error: Google needs the user to sign in again. Ask them to reconnect in Settings > Google account.")
             is GoogleAccess.AuthResult.Failed -> Result("Error: Google auth failed: ${r.message}")
         }
+    }
+
+
+    private suspend fun youtubePlay(a: JSONObject): Result {
+        val direct = a.optString("video_id").trim()
+        if (direct.isNotEmpty()) return playVideo(direct, a.optString("title").ifBlank { "YouTube video" })
+        val query = a.optString("query").trim()
+        if (query.isEmpty()) return Result("Error: give a query or a video_id.")
+        if (!settings.googleConnected) return Result("Error: Google isn't connected. Ask the user to connect it in Settings > Google account.")
+        val auth = GoogleAccess.authorize(app)
+        if (auth !is GoogleAccess.AuthResult.Token) return Result("Error: Google needs reconnecting in Settings > Google account (new permissions were added).")
+        val hit = GoogleApi.youtubeSearch(auth.token, query).firstOrNull() ?: return Result("No playable videos found for \"$query\".")
+        return playVideo(hit.first, hit.second)
+    }
+
+    private fun playVideo(id: String, title: String): Result {
+        AgentHub.showMedia(MediaItem.Video(id, title))
+        bringAppToFront()
+        return Result("Now playing \"$title\" in the app player.")
+    }
+
+    private fun bringAppToFront() {
+        runCatching {
+            app.startActivity(
+                android.content.Intent(app, MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+        }
+    }
+
+    private suspend fun driveShowImages(a: JSONObject): Result = google { token ->
+        val files = GoogleApi.driveFiles(token, a.optString("query"), a.optInt("count", 6).coerceIn(1, 8), true)
+        if (files.isEmpty()) {
+            "No pictures found in Drive."
+        } else {
+            val images = mutableListOf<GalleryImage>()
+            for (f in files) {
+                if (f.size > 12L * 1024 * 1024) continue
+                val data = runCatching { GoogleApi.driveBytes(token, f.id) }.getOrNull() ?: continue
+                val b64 = ImageUtil.thumbBase64(data, 520) ?: continue
+                images += GalleryImage(f.name, b64)
+            }
+            if (images.isEmpty()) {
+                "Found pictures but couldn't load previews."
+            } else {
+                AgentHub.showMedia(MediaItem.Gallery("Google Drive pictures", images))
+                bringAppToFront()
+                "Showing ${images.size} picture(s) in the app: ${images.joinToString { it.name }}"
+            }
+        }
+    }
+
+    private fun setReminder(a: JSONObject): Result {
+        val title = a.optString("title").trim()
+        if (title.isEmpty()) return Result("Error: reminder needs a title.")
+        val at = try {
+            ReminderStore.parseLocal(a.optString("when"))
+        } catch (e: Exception) {
+            return Result("Error: time must be local ISO like 2026-12-24T09:00:00. Call get_datetime first if unsure.")
+        }
+        if (at <= System.currentTimeMillis()) return Result("Error: that time has already passed.")
+        val repeat = a.optString("repeat", "none").ifBlank { "none" }
+        val r = ReminderStore.add(app, title, at, repeat, a.optString("note"))
+        ReminderScheduler.schedule(app, r)
+        return Result("Reminder set for ${ReminderStore.format(at)}: $title" + if (repeat != "none") " (repeats $repeat)" else "")
     }
 
     /** Asks the user to confirm unless auto-send is on. Null means go ahead. */
