@@ -77,7 +77,8 @@ class ToolExecutor(private val app: PhoneAgentApp) {
         return result.copy(text = result.text.take(4000))
     }
 
-    private suspend fun dispatch(name: String, a: JSONObject): Result = when (name) {
+    private suspend fun dispatch(name: String, a: JSONObject): Result {
+        return when (name) {
         "read_screen" -> Result(observe())
         "tap" -> tap(a.optInt("x"), a.optInt("y"))
         "tap_node" -> tapNode(a, longPress = false)
@@ -172,6 +173,7 @@ class ToolExecutor(private val app: PhoneAgentApp) {
         }
         "upcoming_special_days" -> Result(SpecialDays.upcoming(java.time.LocalDate.now(), a.optInt("days", 60)))
         else -> Result("Error: unknown tool $name")
+        }
     }
 
     // ---------- helpers ----------
