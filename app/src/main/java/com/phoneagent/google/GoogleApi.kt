@@ -211,20 +211,21 @@ object GoogleApi {
 
     data class DriveFile(val id: String, val name: String, val mime: String, val modified: String, val size: Long)
 
-    private fun driveQuery(query: String, imagesOnly: Boolean): String {
+    private fun driveQuery(query: String, imagesOnly: Boolean, mime: String? = null): String {
         val parts = mutableListOf("trashed=false")
+        if (mime != null) parts += "mimeType='$mime'"
         if (imagesOnly) parts += "mimeType contains 'image/'"
         val q = query.trim().replace("\\", "\\\\").replace("'", "\\'")
         if (q.isNotEmpty()) parts += "name contains '$q'"
         return parts.joinToString(" and ")
     }
 
-    suspend fun driveFiles(token: String, query: String, count: Int, imagesOnly: Boolean): List<DriveFile> {
+    suspend fun driveFiles(token: String, query: String, count: Int, imagesOnly: Boolean, mime: String? = null): List<DriveFile> {
         val j = get(
             token,
             url(
                 "https://www.googleapis.com/drive/v3/files",
-                "q" to driveQuery(query, imagesOnly),
+                "q" to driveQuery(query, imagesOnly, mime),
                 "pageSize" to count.coerceIn(1, 25).toString(),
                 "orderBy" to "modifiedTime desc",
                 "fields" to "files(id,name,mimeType,modifiedTime,size)"
@@ -271,5 +272,93 @@ object GoogleApi {
                 .post(multipart).build()
         )
         return "Uploaded \"${r.optString("name", name)}\" to Google Drive."
+    }
+    // ---------- generic write helper ----------
+
+    private suspend fun send(token: String, method: String, u: okhttp3.HttpUrl, body: JSONObject?): JSONObject =
+        call(
+            Request.Builder().url(u).header("Authorization", "Bearer $token")
+                .method(
+                    method,
+                    if (method == "DELETE") null else (body ?: JSONObject()).toString().toRequestBody("application/json".toMediaType())
+                ).build()
+        )
+
+    // ---------- Google Tasks ----------
+
+    private const val TASKS = "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks"
+
+    suspend fun tasksList(token: String): String {
+        val j = get(token, url(TASKS, "showCompleted" to "false", "maxResults" to "50"))
+        val items = j.optJSONArray("items") ?: return "No open tasks."
+        if (items.length() == 0) return "No open tasks."
+        return (0 until items.length()).joinToString("\n") {
+            val o = items.getJSONObject(it)
+            val due = o.optString("due").take(10)
+            "id=${o.getString("id")} | ${o.optString("title")}" + (if (due.isNotBlank()) " | due $due" else "") +
+                (if (o.optString("notes").isNotBlank()) " | ${o.optString("notes").take(80)}" else "")
+        }
+    }
+
+    suspend fun tasksAdd(token: String, title: String, dueDate: String, notes: String): String {
+        val body = JSONObject().put("title", title)
+        if (dueDate.isNotBlank()) body.put("due", "${dueDate.trim().take(10)}T00:00:00.000Z")
+        if (notes.isNotBlank()) body.put("notes", notes)
+        send(token, "POST", url(TASKS), body)
+        return "Task added: $title" + if (dueDate.isNotBlank()) " (due ${dueDate.trim().take(10)})" else ""
+    }
+
+    suspend fun tasksComplete(token: String, id: String): String {
+        send(token, "PATCH", url("$TASKS/$id"), JSONObject().put("status", "completed"))
+        return "Task marked done."
+    }
+
+    suspend fun tasksDelete(token: String, id: String): String {
+        send(token, "DELETE", url("$TASKS/$id"), null)
+        return "Task deleted."
+    }
+
+    // ---------- Google Sheets ----------
+
+    private const val SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
+
+    private fun sheetValuesUrl(id: String, range: String, suffix: String = ""): okhttp3.HttpUrl =
+        SHEETS.toHttpUrl().newBuilder().addPathSegment(id).addPathSegment("values").addPathSegment(range + suffix).build()
+
+    suspend fun sheetsFind(token: String, query: String): String {
+        val files = driveFiles(token, query, 10, false, "application/vnd.google-apps.spreadsheet")
+        return if (files.isEmpty()) "No spreadsheets found." else files.joinToString("\n") { "id=${it.id} | ${it.name} | ${it.modified}" }
+    }
+
+    suspend fun sheetsRead(token: String, id: String, range: String): String {
+        val j = get(token, sheetValuesUrl(id, range.ifBlank { "A1:Z50" }))
+        val rows = j.optJSONArray("values") ?: return "That range is empty."
+        val out = StringBuilder()
+        for (i in 0 until minOf(rows.length(), 60)) {
+            val r = rows.getJSONArray(i)
+            out.append((0 until r.length()).joinToString(" | ") { r.optString(it) }).append('\n')
+        }
+        return out.toString().trim().take(3500)
+    }
+
+    suspend fun sheetsAppend(token: String, id: String, range: String, values: JSONArray): String {
+        val u = sheetValuesUrl(id, range.ifBlank { "A1" }, ":append").newBuilder()
+            .addQueryParameter("valueInputOption", "USER_ENTERED")
+            .addQueryParameter("insertDataOption", "INSERT_ROWS").build()
+        send(token, "POST", u, JSONObject().put("values", values))
+        return "Added ${values.length()} row(s) to the sheet."
+    }
+
+    suspend fun sheetsUpdate(token: String, id: String, range: String, values: JSONArray): String {
+        val u = sheetValuesUrl(id, range).newBuilder().addQueryParameter("valueInputOption", "USER_ENTERED").build()
+        send(token, "PUT", u, JSONObject().put("range", range).put("values", values))
+        return "Updated $range."
+    }
+
+    suspend fun sheetsCreate(token: String, title: String, values: JSONArray?): String {
+        val j = send(token, "POST", SHEETS.toHttpUrl(), JSONObject().put("properties", JSONObject().put("title", title)))
+        val id = j.getString("spreadsheetId")
+        if (values != null && values.length() > 0) sheetsUpdate(token, id, "A1", values)
+        return "Created spreadsheet \"$title\" (id=$id): ${j.optString("spreadsheetUrl")}"
     }
 }

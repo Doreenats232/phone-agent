@@ -32,6 +32,10 @@ object ToolSchemas {
             )
     }
 
+    private val ARR2D_ROWS: JSONObject = JSONObject().put("type", "array")
+        .put("items", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))
+        .put("description", "rows of cell values, e.g. [[\"Name\",\"Amount\"],[\"Rent\",\"500\"]]")
+
     fun all(): JSONArray {
         val arr = JSONArray()
         listOf(
@@ -192,6 +196,66 @@ object ToolSchemas {
                 listOf("query")
             ),
             tool("get_location", "Get the phone's current location (coordinates and address). Needs the Location permission."),
+            tool("tasks_list", "List the user's open Google Tasks (to-dos) with ids and due dates."),
+            tool(
+                "tasks_add",
+                "Add a to-do to Google Tasks.",
+                mapOf(
+                    "title" to prop("string", "task title"),
+                    "due" to prop("string", "optional due date YYYY-MM-DD"),
+                    "notes" to prop("string", "optional notes")
+                ),
+                listOf("title")
+            ),
+            tool(
+                "tasks_complete",
+                "Mark a Google Task as done by task_id from tasks_list.",
+                mapOf("task_id" to prop("string", "task id")),
+                listOf("task_id")
+            ),
+            tool(
+                "tasks_delete",
+                "Delete a Google Task by task_id from tasks_list. Asks the user first.",
+                mapOf("task_id" to prop("string", "task id")),
+                listOf("task_id")
+            ),
+            tool(
+                "sheets_find",
+                "Find the user's Google Sheets spreadsheets by name.",
+                mapOf("query" to prop("string", "part of the name, empty for latest"))
+            ),
+            tool(
+                "sheets_read",
+                "Read cells from a spreadsheet. Range like Sheet1!A1:D20; empty reads the first sheet's A1:Z50.",
+                mapOf("spreadsheet_id" to prop("string", "id from sheets_find"), "range" to prop("string", "A1 range")),
+                listOf("spreadsheet_id")
+            ),
+            tool(
+                "sheets_append",
+                "Add new rows at the end of a spreadsheet. Asks the user first.",
+                mapOf(
+                    "spreadsheet_id" to prop("string", "id from sheets_find"),
+                    "range" to prop("string", "sheet or range, default A1"),
+                    "values" to ARR2D_ROWS
+                ),
+                listOf("spreadsheet_id", "values")
+            ),
+            tool(
+                "sheets_update",
+                "Overwrite cells in a spreadsheet range. Asks the user first.",
+                mapOf(
+                    "spreadsheet_id" to prop("string", "id from sheets_find"),
+                    "range" to prop("string", "range such as Sheet1!B2:C3"),
+                    "values" to ARR2D_ROWS
+                ),
+                listOf("spreadsheet_id", "range", "values")
+            ),
+            tool(
+                "sheets_create",
+                "Create a new Google Sheets spreadsheet, optionally filled with rows (first row = headers).",
+                mapOf("title" to prop("string", "spreadsheet title"), "values" to ARR2D_ROWS),
+                listOf("title")
+            ),
             tool(
                 "read_screen",
                 "Re-read the current screen as a node list. Use after the screen changed without your action."

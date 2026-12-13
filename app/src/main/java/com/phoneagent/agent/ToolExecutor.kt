@@ -141,6 +141,23 @@ class ToolExecutor(private val app: PhoneAgentApp) {
             if (loc == null) Result("Error: location unavailable. Ask the user to allow Location in Settings and turn on GPS.")
             else Result(MapsTools.describe(app, loc))
         }
+        "tasks_list" -> google { GoogleApi.tasksList(it) }
+        "tasks_add" -> google { GoogleApi.tasksAdd(it, a.optString("title"), a.optString("due"), a.optString("notes")) }
+        "tasks_complete" -> google { GoogleApi.tasksComplete(it, a.optString("task_id")) }
+        "tasks_delete" -> confirmOr("Delete task", "Delete this task permanently?") ?: google { GoogleApi.tasksDelete(it, a.optString("task_id")) }
+        "sheets_find" -> google { GoogleApi.sheetsFind(it, a.optString("query")) }
+        "sheets_read" -> google { GoogleApi.sheetsRead(it, a.optString("spreadsheet_id"), a.optString("range")) }
+        "sheets_append" -> {
+            val rows = a.optJSONArray("values") ?: return Result("Error: values must be rows of cells.")
+            confirmOr("Add rows to sheet", "${rows.length()} row(s):\n${rows.toString().take(300)}")
+                ?: google { GoogleApi.sheetsAppend(it, a.optString("spreadsheet_id"), a.optString("range"), rows) }
+        }
+        "sheets_update" -> {
+            val rows = a.optJSONArray("values") ?: return Result("Error: values must be rows of cells.")
+            confirmOr("Change sheet cells", "${a.optString("range")}:\n${rows.toString().take(300)}")
+                ?: google { GoogleApi.sheetsUpdate(it, a.optString("spreadsheet_id"), a.optString("range"), rows) }
+        }
+        "sheets_create" -> google { GoogleApi.sheetsCreate(it, a.optString("title"), a.optJSONArray("values")) }
         "gmail_send" -> {
             var to = a.optString("to").trim()
             if (!to.contains("@")) {
