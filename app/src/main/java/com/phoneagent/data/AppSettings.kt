@@ -40,6 +40,30 @@ class AppSettings(context: Context) {
             putStr("google_email", value)
         }
 
+    var naturalVoice: Boolean
+        get() = bool("natural_voice", true)
+        set(value) {
+            putBool("natural_voice", value)
+        }
+
+    var voiceName: String
+        get() = str("voice_name", "Kore")
+        set(value) {
+            putStr("voice_name", value.trim())
+        }
+
+    var voiceModel: String
+        get() = str("voice_model", "gemini-3.1-flash-tts-preview")
+        set(value) {
+            putStr("voice_model", value.trim())
+        }
+
+    var countryCode: String
+        get() = str("country_code", "")
+        set(value) {
+            putStr("country_code", value.trim().uppercase())
+        }
+
     var dailyHeadsUp: Boolean
         get() = bool("daily_headsup", true)
         set(value) {

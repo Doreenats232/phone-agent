@@ -224,7 +224,15 @@ class ToolExecutor(private val app: PhoneAgentApp) {
             ReminderScheduler.cancel(app, id)
             Result(if (ReminderStore.remove(app, id)) "Reminder cancelled." else "Error: no reminder with id $id.")
         }
-        "upcoming_special_days" -> Result(SpecialDays.upcoming(java.time.LocalDate.now(), a.optInt("days", 60)))
+        "upcoming_special_days" -> {
+            val today = java.time.LocalDate.now()
+            val days = a.optInt("days", 60)
+            runCatching {
+                com.phoneagent.reminders.Holidays.ensure(app, today.year)
+                if (today.plusDays(days.toLong()).year != today.year) com.phoneagent.reminders.Holidays.ensure(app, today.year + 1)
+            }
+            Result(SpecialDays.upcoming(app, today, days))
+        }
         else -> Result("Error: unknown tool $name")
         }
     }

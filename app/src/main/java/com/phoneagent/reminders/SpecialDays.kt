@@ -36,7 +36,13 @@ object SpecialDays {
         return LocalDate.of(year, month, day)
     }
 
-    fun on(date: LocalDate): List<String> {
+    fun on(ctx: android.content.Context, date: LocalDate): List<String> {
+        val extra = Holidays.cached(ctx, date)
+        if (extra.isNotEmpty()) return extra
+        return builtIn(date)
+    }
+
+    private fun builtIn(date: LocalDate): List<String> {
         val out = mutableListOf<String>()
         fixed[date.monthValue to date.dayOfMonth]?.let { out += it }
         val easter = easter(date.year)
@@ -49,11 +55,11 @@ object SpecialDays {
         return out
     }
 
-    fun upcoming(from: LocalDate, days: Int): String {
+    fun upcoming(ctx: android.content.Context, from: LocalDate, days: Int): String {
         val lines = mutableListOf<String>()
         for (i in 0..days.coerceIn(1, 366)) {
             val d = from.plusDays(i.toLong())
-            on(d).forEach { lines += "${d} (${d.dayOfWeek.name.lowercase().replaceFirstChar { c -> c.uppercase() }}): $it" }
+            on(ctx, d).forEach { lines += "${d} (${d.dayOfWeek.name.lowercase().replaceFirstChar { c -> c.uppercase() }}): $it" }
         }
         return if (lines.isEmpty()) "No special days in the next $days day(s)." else lines.joinToString("\n")
     }

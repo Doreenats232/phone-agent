@@ -1,6 +1,16 @@
 package com.phoneagent.voice
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -18,6 +28,12 @@ class Speaker(context: Context, private val settings: AppSettings) : TextToSpeec
     @Volatile var forceSpeak = false
     private val queue = mutableListOf<String>()
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gen = AtomicInteger(0)
+    @Volatile private var job: Job? = null
+    @Volatile private var track: AudioTrack? = null
+    @Volatile private var busy = false
+
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
         tts.language = Locale.US
@@ -28,9 +44,31 @@ class Speaker(context: Context, private val settings: AppSettings) : TextToSpeec
         }
     }
 
+    private fun useGemini() =
+        settings.naturalVoice && settings.apiKey.isNotBlank() && settings.baseUrl.contains("generativelanguage.googleapis.com")
+
     fun speak(text: String) {
         if ((!settings.speakReplies && !forceSpeak) || text.isBlank()) return
         val clip = text.take(600)
+        if (useGemini()) {
+            stopNow()
+            val my = gen.get()
+            busy = true
+            job = scope.launch {
+                try {
+                    val audio = GeminiVoice.synthesize(settings.apiKey, settings.voiceModel, settings.voiceName, clip)
+                    if (gen.get() != my) return@launch
+                    if (audio != null) playPcm(audio, my) else speakNative(clip)
+                } finally {
+                    if (gen.get() == my) busy = false
+                }
+            }
+            return
+        }
+        speakNative(clip)
+    }
+
+    private fun speakNative(clip: String) {
         synchronized(queue) {
             if (!ready) {
                 queue += clip
@@ -40,14 +78,49 @@ class Speaker(context: Context, private val settings: AppSettings) : TextToSpeec
         tts.speak(clip, TextToSpeech.QUEUE_FLUSH, null, "pa-${System.nanoTime()}")
     }
 
-    fun isSpeaking(): Boolean = ready && tts.isSpeaking
+    private suspend fun playPcm(audio: GeminiVoice.Audio, my: Int) {
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(audio.sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(audio.pcm.size)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+        track = t
+        try {
+            t.write(audio.pcm, 0, audio.pcm.size)
+            t.play()
+            val frames = audio.pcm.size / 2
+            while (gen.get() == my && t.playbackHeadPosition < frames) delay(100)
+        } finally {
+            runCatching { t.stop() }
+            runCatching { t.release() }
+            if (track === t) track = null
+        }
+    }
+
+    fun isSpeaking(): Boolean = busy || (ready && tts.isSpeaking)
 
     fun stopNow() {
+        gen.incrementAndGet()
+        job?.cancel()
+        runCatching { track?.stop() }
         runCatching { tts.stop() }
+        busy = false
     }
 
     fun shutdown() {
-        tts.stop()
+        stopNow()
         tts.shutdown()
     }
 }

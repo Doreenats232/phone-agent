@@ -65,8 +65,12 @@ class DailyReceiver : BroadcastReceiver() {
             try {
                 val today = LocalDate.now()
                 val lines = mutableListOf<String>()
-                SpecialDays.on(today).forEach { lines += "Today is $it." }
-                SpecialDays.on(today.plusDays(1)).forEach { lines += "Tomorrow is $it." }
+                runCatching {
+                    Holidays.ensure(context, today.year)
+                    if (today.monthValue == 12) Holidays.ensure(context, today.year + 1)
+                }
+                SpecialDays.on(context, today).forEach { lines += "Today is $it." }
+                SpecialDays.on(context, today.plusDays(1)).forEach { lines += "Tomorrow is $it." }
                 if (app.settings.googleConnected) {
                     val auth = GoogleAccess.authorize(context)
                     if (auth is GoogleAccess.AuthResult.Token) {

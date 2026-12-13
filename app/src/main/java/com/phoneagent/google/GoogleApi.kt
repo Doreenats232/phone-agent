@@ -361,4 +361,30 @@ object GoogleApi {
         if (values != null && values.length() > 0) sheetsUpdate(token, id, "A1", values)
         return "Created spreadsheet \"$title\" (id=$id): ${j.optString("spreadsheetUrl")}"
     }
+    // ---------- Public holidays ----------
+
+    suspend fun holidayEvents(token: String, cc: String, year: Int): List<Pair<String, String>> {
+        val calId = "en.${cc.lowercase()}#holiday@group.v.calendar.google.com"
+        val u = "https://www.googleapis.com/calendar/v3/calendars".toHttpUrl().newBuilder()
+            .addPathSegment(calId).addPathSegment("events")
+            .addQueryParameter("timeMin", "$year-01-01T00:00:00Z")
+            .addQueryParameter("timeMax", "${year + 1}-01-01T00:00:00Z")
+            .addQueryParameter("singleEvents", "true")
+            .addQueryParameter("maxResults", "250")
+            .build()
+        val items = get(token, u).optJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).mapNotNull {
+            val o = items.getJSONObject(it)
+            val d = o.optJSONObject("start")?.optString("date").orEmpty()
+            if (d.isBlank()) null else d to o.optString("summary")
+        }
+    }
+
+    suspend fun nagerHolidays(cc: String, year: Int): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url("https://date.nager.at/api/v3/PublicHolidays/$year/$cc").build()).execute().use { r ->
+            if (!r.isSuccessful) return@withContext emptyList()
+            val arr = JSONArray(r.body?.string().orEmpty())
+            (0 until arr.length()).map { arr.getJSONObject(it).let { o -> o.getString("date") to o.optString("name") } }
+        }
+    }
 }

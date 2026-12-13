@@ -142,6 +142,9 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 
     var dailyOn by remember { mutableStateOf(s.dailyHeadsUp) }
+    var country by remember { mutableStateOf(s.countryCode) }
+    var natural by remember { mutableStateOf(s.naturalVoice) }
+    var voiceName by remember { mutableStateOf(s.voiceName) }
     var gOn by remember { mutableStateOf(s.googleConnected) }
     var gEmail by remember { mutableStateOf(s.googleEmail) }
 
@@ -363,6 +366,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                     dailyOn = it
                     s.dailyHeadsUp = it
                 }
+                OutlinedTextField(
+                    value = country,
+                    onValueChange = {
+                        country = it.uppercase().take(2)
+                        s.countryCode = country
+                    },
+                    label = { Text("Country code for public holidays (blank = auto)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text(
                     "Ask the agent to set reminders, e.g. \"remind me on 24 Dec at 9am to buy gifts\".",
                     style = MaterialTheme.typography.bodySmall
@@ -394,6 +407,24 @@ fun SettingsScreen(onBack: () -> Unit) {
                     speak = it
                     s.speakReplies = it
                 }
+                SwitchRow(
+                    title = "Natural voice (Gemini)",
+                    subtitle = "Human-sounding speech. Works when your AI brain is the Gemini endpoint; otherwise the phone's voice is used.",
+                    checked = natural
+                ) {
+                    natural = it
+                    s.naturalVoice = it
+                }
+                OutlinedTextField(
+                    value = voiceName,
+                    onValueChange = {
+                        voiceName = it
+                        s.voiceName = it
+                    },
+                    label = { Text("Voice name (Kore, Puck, Charon, Aoede, Zephyr...)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             SectionCard("Unlock (security warning)") {
