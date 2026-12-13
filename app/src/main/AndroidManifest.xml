@@ -129,6 +129,11 @@
                 <data android:scheme="package" />
             </intent-filter>
         </receiver>
+        <service
+            android:name=".call.CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <receiver android:name=".reminders.ReminderReceiver" android:exported="false" />
         <receiver android:name=".reminders.DailyReceiver" android:exported="false" />
     </application>

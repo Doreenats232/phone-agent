@@ -137,7 +137,7 @@ fun MediaPanel(modifier: Modifier = Modifier, onAsk: ((String) -> Unit)? = null)
 }
 
 @Composable
-private fun EnlargedPicture(img: com.phoneagent.core.GalleryImage, onAsk: ((String) -> Unit)?, onClose: () -> Unit) {
+fun EnlargedPicture(img: com.phoneagent.core.GalleryImage, onAsk: ((String) -> Unit)?, onClose: () -> Unit) {
     val bmp = remember(img.b64) {
         runCatching {
             val bytes = Base64.decode(img.b64, Base64.DEFAULT)

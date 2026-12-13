@@ -8,6 +8,7 @@ import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.phoneagent.PhoneAgentApp
+import com.phoneagent.call.CallManager
 import com.phoneagent.core.AgentHub
 import com.phoneagent.voice.OneShotListener
 import kotlinx.coroutines.Dispatchers
@@ -42,16 +43,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _files = MutableStateFlow<List<String>>(emptyList())
     val files: StateFlow<List<String>> = _files.asStateFlow()
 
-    private val _inCall = MutableStateFlow(false)
-    val inCall: StateFlow<Boolean> = _inCall.asStateFlow()
-
-    /** listening, thinking or speaking */
-    private val _callPhase = MutableStateFlow("listening")
-    val callPhase: StateFlow<String> = _callPhase.asStateFlow()
+    val inCall: StateFlow<Boolean> = CallManager.inCall
+    val callPhase: StateFlow<String> = CallManager.phase
 
     private var listener: OneShotListener? = null
-    private var callJob: Job? = null
-    private var callError: String = ""
 
     fun send(text: String) {
         val img = _attached.value
@@ -142,75 +137,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         l.start()
     }
 
-    // ---- Call mode: hands-free listen -> think -> speak loop ----
+    // ---- Call mode: the loop lives in CallManager so it survives leaving the app ----
 
     fun startCall() {
-        if (_inCall.value) return
         _listening.value = false
         listener?.cancel()
-        _inCall.value = true
-        phone.speaker.forceSpeak = true
-        callJob = viewModelScope.launch { callLoop() }
+        listener = null
+        CallManager.start(phone)
     }
 
     fun endCall() {
-        _inCall.value = false
-        callJob?.cancel()
-        callJob = null
-        listener?.cancel()
-        listener = null
-        phone.speaker.stopNow()
-        phone.speaker.forceSpeak = false
-        if (AgentHub.running.value) phone.agent.stop()
-    }
-
-    private suspend fun callLoop() {
-        var misses = 0
-        while (_inCall.value) {
-            _callPhase.value = "listening"
-            val text = listenOnce()
-            if (!_inCall.value) break
-            if (text == null) {
-                misses++
-                val fatal = callError.contains("permission", true) || callError.contains("not available", true)
-                if (fatal || misses >= 6) {
-                    AgentHub.log("system", if (fatal) "Call ended: $callError" else "Call ended: I didn't hear anything.")
-                    endCall()
-                    break
-                }
-                delay(300)
-                continue
-            }
-            misses = 0
-            _callPhase.value = "thinking"
-            phone.agent.submit(text, "voice")
-            delay(400)
-            AgentHub.running.first { !it }
-            if (!_inCall.value) break
-            _callPhase.value = "speaking"
-            delay(500)
-            while (phone.speaker.isSpeaking() && _inCall.value) delay(200)
-            delay(300)
-        }
-    }
-
-    private suspend fun listenOnce(): String? = suspendCancellableCoroutine { cont ->
-        val l = OneShotListener(
-            getApplication<Application>(),
-            { t -> if (cont.isActive) cont.resume(t) },
-            { r ->
-                callError = r
-                if (cont.isActive) cont.resume(null)
-            }
-        )
-        listener = l
-        cont.invokeOnCancellation { l.cancel() }
-        l.start()
+        CallManager.end(phone)
     }
 
     override fun onCleared() {
         listener?.cancel()
-        callJob?.cancel()
         super.onCleared()
     }
 }

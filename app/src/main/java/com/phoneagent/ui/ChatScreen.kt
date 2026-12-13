@@ -315,12 +315,16 @@ private fun Bubble(line: ChatLine) {
         ) {
             Column {
                 val pic = rememberThumb(line.image, 2)
+                var showFull by remember { mutableStateOf(false) }
+                if (showFull && line.image != null) {
+                    EnlargedPicture(com.phoneagent.core.GalleryImage("Photo", line.image), null) { showFull = false }
+                }
                 if (pic != null) {
                     Image(
                         bitmap = pic,
                         contentDescription = "Sent image",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.padding(8.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(14.dp))
+                        modifier = Modifier.padding(8.dp).widthIn(max = 220.dp).clip(RoundedCornerShape(14.dp)).clickable { showFull = true }
                     )
                 }
                 Text(
