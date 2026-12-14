@@ -15,6 +15,8 @@ import com.phoneagent.core.MediaItem
 import com.phoneagent.files.AttachmentStore
 import com.phoneagent.tools.ContactLookup
 import com.phoneagent.tools.MapsTools
+import com.phoneagent.tools.PhoneControls
+import com.phoneagent.weather.Weather
 import com.phoneagent.files.ImageUtil
 import com.phoneagent.reminders.ReminderScheduler
 import com.phoneagent.reminders.ReminderStore
@@ -158,6 +160,30 @@ class ToolExecutor(private val app: PhoneAgentApp) {
                 ?: google { GoogleApi.sheetsUpdate(it, a.optString("spreadsheet_id"), a.optString("range"), rows) }
         }
         "sheets_create" -> google { GoogleApi.sheetsCreate(it, a.optString("title"), a.optJSONArray("values")) }
+        "get_weather" -> getWeather(a)
+        "morning_briefing" -> morningBriefing()
+        "set_alarm" -> {
+            val days = a.optJSONArray("repeat_days")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
+            val h = a.optInt("hour", -1)
+            val m = a.optInt("minute", -1)
+            if (h !in 0..23 || m !in 0..59) Result("Error: hour must be 0-23 and minute 0-59.")
+            else if (PhoneControls.setAlarm(app, h, m, a.optString("label"), days)) Result("Alarm set for %02d:%02d.".format(h, m) + if (days.isNotEmpty()) " Repeats ${days.joinToString()}." else "")
+            else Result("Error: couldn't set the alarm.")
+        }
+        "set_timer" -> {
+            val sec = a.optInt("seconds", 0)
+            if (sec <= 0) Result("Error: give the timer length in seconds.")
+            else if (PhoneControls.setTimer(app, sec, a.optString("label"))) Result("Timer started for ${sec / 60} min ${sec % 60} s.")
+            else Result("Error: couldn't start the timer.")
+        }
+        "flashlight" -> if (PhoneControls.flashlight(app, a.optBoolean("on", true))) Result("Flashlight ${if (a.optBoolean("on", true)) "on" else "off"}.") else Result("Error: couldn't use the flashlight.")
+        "set_volume" -> {
+            val set = PhoneControls.setVolume(app, a.optString("stream", "media"), a.optInt("percent", 50))
+            if (set != null) Result("${a.optString("stream", "media")} volume set to about $set%.") else Result("Error: couldn't change that volume (Do Not Disturb can block the ring volume).")
+        }
+        "set_brightness" -> PhoneControls.setBrightness(app, a.optInt("percent", 50))?.let { Result("Error: $it") } ?: Result("Brightness set to ${a.optInt("percent", 50)}%.")
+        "media_control" -> if (PhoneControls.mediaKey(app, a.optString("action"))) Result("Sent ${a.optString("action")} to the media player.") else Result("Error: couldn't send the media key.")
+        "open_settings_page" -> if (PhoneControls.openSettingsPage(app, a.optString("page"))) Result("Opened the ${a.optString("page")} settings page.") else Result("Error: couldn't open that page.")
         "gmail_send" -> {
             var to = a.optString("to").trim()
             if (!to.contains("@")) {
@@ -302,6 +328,57 @@ class ToolExecutor(private val app: PhoneAgentApp) {
                 "Showing ${images.size} picture(s) in the app: ${images.indices.joinToString { i -> "${images[i].name} (id=${ids[i]})" }}. Use drive_view_image to look at one."
             }
         }
+    }
+
+
+    private suspend fun getWeather(a: JSONObject): Result {
+        val place = a.optString("place").trim()
+        val days = a.optInt("days", 3)
+        return try {
+            if (place.isNotEmpty()) {
+                val g = Weather.geocode(place) ?: return Result("Error: couldn't find a place called \"$place\".")
+                Result(Weather.forecast(g.first, g.second, g.third, days))
+            } else {
+                val loc = MapsTools.lastKnown(app)
+                    ?: return Result("Error: location unavailable. Ask the user for a city name or to allow Location.")
+                Result(Weather.forecast(loc.latitude, loc.longitude, "your location", days))
+            }
+        } catch (e: Exception) {
+            Result("Error: weather service failed: ${e.message}")
+        }
+    }
+
+    private suspend fun morningBriefing(): Result {
+        val sb = StringBuilder()
+        val today = java.time.LocalDate.now()
+        sb.appendLine("Now: " + java.time.ZonedDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm")))
+        runCatching { com.phoneagent.reminders.Holidays.ensure(app, today.year) }
+        val specials = SpecialDays.on(app, today).map { "Today is $it" } + SpecialDays.on(app, today.plusDays(1)).map { "Tomorrow is $it" }
+        if (specials.isNotEmpty()) sb.appendLine("Special days: " + specials.joinToString("; "))
+        val endOfTomorrow = java.time.LocalDate.now().plusDays(2).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val reminders = ReminderStore.all(app).filter { it.whenMillis < endOfTomorrow }.sortedBy { it.whenMillis }
+        if (reminders.isNotEmpty()) sb.appendLine("Reminders: " + reminders.joinToString("; ") { "${ReminderStore.format(it.whenMillis)} ${it.title}" })
+        val loc = MapsTools.lastKnown(app)
+        if (loc != null) {
+            runCatching { Weather.forecast(loc.latitude, loc.longitude, "your location", 2) }
+                .onSuccess { sb.appendLine(it) }
+        } else {
+            sb.appendLine("Weather: unavailable (no location permission or fix).")
+        }
+        if (settings.googleConnected) {
+            val auth = GoogleAccess.authorize(app)
+            if (auth is GoogleAccess.AuthResult.Token) {
+                runCatching { GoogleApi.listEvents(auth.token, 2) }.onSuccess { sb.appendLine("Calendar (next 2 days):\n$it") }
+                runCatching { GoogleApi.tasksList(auth.token) }.onSuccess { sb.appendLine("Open tasks:\n${it.lines().take(6).joinToString("\n")}") }
+                runCatching { GoogleApi.searchEmails(auth.token, "is:unread in:inbox newer_than:2d", 4) }
+                    .onSuccess { sb.appendLine("Unread email (latest):\n$it") }
+            } else {
+                sb.appendLine("Google: needs reconnecting in Settings.")
+            }
+        } else {
+            sb.appendLine("Google isn't connected, so no calendar, tasks or email.")
+        }
+        return Result(sb.toString().trim())
     }
 
     private suspend fun driveViewImage(a: JSONObject): Result {

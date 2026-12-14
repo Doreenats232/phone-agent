@@ -263,6 +263,62 @@ object ToolSchemas {
                 listOf("title")
             ),
             tool(
+                "get_weather",
+                "Get the weather and a 3-day forecast. Give a place name, or leave empty to use the phone's location.",
+                mapOf("place" to prop("string", "city or place name, empty for here"), "days" to prop("integer", "days of forecast, default 3"))
+            ),
+            tool(
+                "morning_briefing",
+                "Gather today's briefing in one go: date, weather, special days, reminders, calendar, tasks and unread email. Then summarise it for the user in a short friendly spoken style."
+            ),
+            tool(
+                "set_alarm",
+                "Set an alarm in the phone's clock app. Optional repeat days like [\"mon\",\"wed\"].",
+                mapOf(
+                    "hour" to prop("integer", "hour 0-23"),
+                    "minute" to prop("integer", "minute 0-59"),
+                    "label" to prop("string", "alarm name"),
+                    "repeat_days" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "optional days: mon..sun")
+                ),
+                listOf("hour", "minute")
+            ),
+            tool(
+                "set_timer",
+                "Start a countdown timer in the clock app.",
+                mapOf("seconds" to prop("integer", "length in seconds"), "label" to prop("string", "timer name")),
+                listOf("seconds")
+            ),
+            tool(
+                "flashlight",
+                "Turn the phone's flashlight on or off.",
+                mapOf("on" to prop("boolean", "true for on, false for off")),
+                listOf("on")
+            ),
+            tool(
+                "set_volume",
+                "Set a volume level as a percentage. Streams: media, ring, alarm, notification.",
+                mapOf("percent" to prop("integer", "0-100"), "stream" to prop("string", "which volume, default media")),
+                listOf("percent")
+            ),
+            tool(
+                "set_brightness",
+                "Set the screen brightness as a percentage (needs the 'modify system settings' permission).",
+                mapOf("percent" to prop("integer", "1-100")),
+                listOf("percent")
+            ),
+            tool(
+                "media_control",
+                "Control whatever music or video is playing: play, pause, play_pause, next, previous, stop.",
+                mapOf("action" to prop("string", "the action", listOf("play", "pause", "play_pause", "next", "previous", "stop"))),
+                listOf("action")
+            ),
+            tool(
+                "open_settings_page",
+                "Open a phone settings page (wifi, bluetooth, display, sound, battery, location, apps, airplane, dnd, hotspot, data, storage). To flip a switch, open the page then use the screen tools to tap it.",
+                mapOf("page" to prop("string", "which page")),
+                listOf("page")
+            ),
+            tool(
                 "read_screen",
                 "Re-read the current screen as a node list. Use after the screen changed without your action."
             ),

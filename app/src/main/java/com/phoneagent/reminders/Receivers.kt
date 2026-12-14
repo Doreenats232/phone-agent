@@ -97,6 +97,11 @@ class DailyReceiver : BroadcastReceiver() {
                 }
                 SpecialDays.on(context, today).forEach { lines += "Today is $it." }
                 SpecialDays.on(context, today.plusDays(1)).forEach { lines += "Tomorrow is $it." }
+                runCatching {
+                    com.phoneagent.tools.MapsTools.lastKnown(context)?.let { loc ->
+                        com.phoneagent.weather.Weather.alert(loc.latitude, loc.longitude)?.let { lines += it }
+                    }
+                }
                 if (app.settings.googleConnected) {
                     val auth = GoogleAccess.authorize(context)
                     if (auth is GoogleAccess.AuthResult.Token) {
