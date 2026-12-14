@@ -83,6 +83,44 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
     val running by vm.running.collectAsState()
     val listening by vm.listening.collectAsState()
     val attached by vm.attached.collectAsState()
+    val hostCtx = androidx.compose.ui.platform.LocalContext.current
+    val phoneApp = hostCtx.applicationContext as com.phoneagent.PhoneAgentApp
+    var standby by remember { mutableStateOf(phoneApp.settings.voiceEnabled) }
+    var settingUp by remember { mutableStateOf(false) }
+    val uiScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun turnOnHandsFree() {
+        uiScope.launch {
+            settingUp = true
+            val ok = com.phoneagent.voice.HandsFree.enable(phoneApp) { AgentHub.log("system", it) }
+            standby = ok && phoneApp.settings.voiceEnabled
+            settingUp = false
+            if (ok) {
+                if (!android.provider.Settings.canDrawOverlays(hostCtx)) {
+                    AgentHub.log("system", "One more step: allow \"Display over other apps\" so the assistant bar can appear.")
+                    runCatching {
+                        hostCtx.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:${hostCtx.packageName}")
+                            )
+                        )
+                    }
+                } else if (!hostCtx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(hostCtx.packageName)) {
+                    runCatching {
+                        hostCtx.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                android.net.Uri.parse("package:${hostCtx.packageName}")
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) turnOnHandsFree() else AgentHub.log("system", "Hands-free needs the microphone permission.")
+    }
     val files by vm.files.collectAsState()
     var menuOpen by remember { mutableStateOf(false) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.attachFile(uri) }
@@ -116,6 +154,46 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1A1236), Color(0xFF0F0A1F), Color(0xFF0F0A1F))))) {
             StatusBar(status = status, running = running, onStop = { vm.stop() })
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (standby) "Hands-free is on" else "Hands-free is off",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (standby) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            if (standby) "Say \"${phoneApp.settings.wakeLabel}\" from any screen." else "Turn on, then just say \"${phoneApp.settings.wakeLabel}\" anywhere.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    androidx.compose.material3.Button(
+                        enabled = !settingUp,
+                        onClick = {
+                            if (standby) {
+                                com.phoneagent.voice.HandsFree.disable(phoneApp)
+                                standby = false
+                            } else if (androidx.core.content.ContextCompat.checkSelfPermission(
+                                    hostCtx, android.Manifest.permission.RECORD_AUDIO
+                                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            ) {
+                                turnOnHandsFree()
+                            } else {
+                                micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    ) { Text(if (settingUp) "Setting up..." else if (standby) "Turn off" else "Turn on") }
+                }
+            }
             MediaPanel(onAsk = { vm.attachBase64(it) })
 
             LazyColumn(
