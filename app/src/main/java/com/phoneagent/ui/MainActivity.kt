@@ -31,6 +31,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyWakeFlags(intent)
+        if ((application as com.phoneagent.PhoneAgentApp).settings.bubbleEnabled &&
+            android.provider.Settings.canDrawOverlays(this)
+        ) {
+            com.phoneagent.service.OverlayService.start(this)
+        }
         setContent {
             PhoneAgentTheme {
                 AppRoot(vm)

@@ -22,6 +22,11 @@ class BootReceiver : BroadcastReceiver() {
                 com.phoneagent.reminders.ReminderScheduler.scheduleDaily(context)
             }
         }
+        if (app.settings.bubbleEnabled && android.provider.Settings.canDrawOverlays(context) &&
+            (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
+        ) {
+            com.phoneagent.service.OverlayService.start(context)
+        }
         if (!app.settings.voiceEnabled) return
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,

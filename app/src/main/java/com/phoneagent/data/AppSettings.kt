@@ -40,6 +40,12 @@ class AppSettings(context: Context) {
             putStr("google_email", value)
         }
 
+    var bubbleEnabled: Boolean
+        get() = bool("bubble_on", false)
+        set(value) {
+            putBool("bubble_on", value)
+        }
+
     var naturalVoice: Boolean
         get() = bool("natural_voice", true)
         set(value) {

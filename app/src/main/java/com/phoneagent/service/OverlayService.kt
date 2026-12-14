@@ -68,6 +68,14 @@ class OverlayService : Service() {
                 .setContentText("Tap the bubble to chat")
                 .setOngoing(true)
                 .setSilent(true)
+                .addAction(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    "Stop agent",
+                    android.app.PendingIntent.getService(
+                        this, 3, Intent(this, OverlayService::class.java).setAction(ACTION_STOP_AGENT),
+                        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                    )
+                )
                 .build(),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         )
@@ -82,6 +90,30 @@ class OverlayService : Service() {
         scope.launch { AgentHub.messages.collect { renderLog(it) } }
         scope.launch { AgentHub.status.collect { statusView.text = it } }
         scope.launch { AgentHub.confirm.collect { renderConfirm(it) } }
+        scope.launch { AgentHub.running.collect { applyRunState(it) } }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_AGENT) (application as PhoneAgentApp).agent.stop()
+        return START_STICKY
+    }
+
+    /**
+     * While the agent is working the bubble must not block its taps, so it becomes see-through to touches and the
+     * panel folds away. A pending confirmation keeps it touchable so the user can answer.
+     */
+    private fun applyRunState(running: Boolean) {
+        if (!attached) return
+        val busy = running && AgentHub.confirm.value == null
+        if (busy) {
+            if (expanded) toggle()
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            bubble.alpha = 0.35f
+        } else {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            bubble.alpha = 1f
+        }
+        runCatching { wm.updateViewLayout(root, params) }
     }
 
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -105,7 +137,10 @@ class OverlayService : Service() {
         }
         val close = Button(this).apply {
             text = "X"
-            setOnClickListener { stopSelf() }
+            setOnClickListener {
+                (application as PhoneAgentApp).settings.bubbleEnabled = false
+                stopSelf()
+            }
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -193,6 +228,8 @@ class OverlayService : Service() {
             orientation = LinearLayout.VERTICAL
             addView(bubble)
             addView(panel)
+            // Keep the agent's screen reader away from the bubble so it never taps its own buttons.
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
 
         params = WindowManager.LayoutParams(
@@ -272,6 +309,7 @@ class OverlayService : Service() {
         confirmText.text = "${pending.title}: ${pending.detail}"
         confirmRow.visibility = View.VISIBLE
         if (!expanded) toggle()
+        applyRunState(AgentHub.running.value)
     }
 
     override fun onDestroy() {
@@ -282,14 +320,17 @@ class OverlayService : Service() {
 
     companion object {
         private const val NOTIF_ID = 2001
+        const val ACTION_STOP_AGENT = "com.phoneagent.overlay.STOP_AGENT"
 
         fun start(context: Context) {
+            (context.applicationContext as PhoneAgentApp).settings.bubbleEnabled = true
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, OverlayService::class.java))
             }
         }
 
         fun stop(context: Context) {
+            (context.applicationContext as PhoneAgentApp).settings.bubbleEnabled = false
             context.stopService(Intent(context, OverlayService::class.java))
         }
     }
