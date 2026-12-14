@@ -14,6 +14,8 @@ data class ChatLine(
     val image: String? = null
 )
 
+enum class SiriState { OFF, LISTENING, THINKING, SPEAKING, ANSWER }
+
 data class GalleryImage(val name: String, val b64: String)
 
 sealed class MediaItem {
@@ -38,6 +40,27 @@ object AgentHub {
 
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
+
+    private val _siri = MutableStateFlow(SiriState.OFF)
+    val siri: StateFlow<SiriState> = _siri.asStateFlow()
+
+    fun setSiri(s: SiriState) {
+        _siri.value = s
+    }
+
+    private val _mic = MutableStateFlow(0f)
+    val micLevel: StateFlow<Float> = _mic.asStateFlow()
+
+    fun setMicLevel(v: Float) {
+        _mic.value = v
+    }
+
+    private val _hideBubble = MutableStateFlow(false)
+    val hideBubble: StateFlow<Boolean> = _hideBubble.asStateFlow()
+
+    fun setHideBubble(b: Boolean) {
+        _hideBubble.value = b
+    }
 
     private val _media = MutableStateFlow<MediaItem?>(null)
     val media: StateFlow<MediaItem?> = _media.asStateFlow()

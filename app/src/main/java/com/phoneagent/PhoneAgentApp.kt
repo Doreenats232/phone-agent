@@ -34,6 +34,7 @@ class PhoneAgentApp : Application() {
                 .apply { description = "Keeps the floating assistant bubble alive" }
         ).forEach { nm.createNotificationChannel(it) }
         runCatching { com.phoneagent.reminders.ReminderScheduler.scheduleDaily(this) }
+        com.phoneagent.overlay.SiriOverlay.start(this)
     }
 
     companion object {

@@ -42,7 +42,8 @@ class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var root: LinearLayout
     private lateinit var params: WindowManager.LayoutParams
-    private lateinit var bubble: TextView
+    private lateinit var bubble: com.phoneagent.overlay.RobotView
+    private lateinit var menu: com.phoneagent.overlay.RadialMenu
     private lateinit var panel: LinearLayout
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
@@ -91,6 +92,81 @@ class OverlayService : Service() {
         scope.launch { AgentHub.status.collect { statusView.text = it } }
         scope.launch { AgentHub.confirm.collect { renderConfirm(it) } }
         scope.launch { AgentHub.running.collect { applyRunState(it) } }
+        scope.launch {
+            kotlinx.coroutines.flow.combine(AgentHub.siri, AgentHub.running) { sir, run ->
+                when {
+                    sir == com.phoneagent.core.SiriState.LISTENING -> com.phoneagent.overlay.RobotView.Mode.LISTENING
+                    sir == com.phoneagent.core.SiriState.SPEAKING -> com.phoneagent.overlay.RobotView.Mode.SPEAKING
+                    sir == com.phoneagent.core.SiriState.THINKING || run -> com.phoneagent.overlay.RobotView.Mode.THINKING
+                    else -> com.phoneagent.overlay.RobotView.Mode.IDLE
+                }
+            }.collect { bubble.mode = it }
+        }
+        scope.launch {
+            kotlinx.coroutines.flow.combine(AgentHub.siri, AgentHub.hideBubble) { sir, hide ->
+                sir != com.phoneagent.core.SiriState.OFF || hide
+            }.collect { hidden ->
+                root.visibility = if (hidden) View.GONE else View.VISIBLE
+                if (hidden && menu.isOpen) menu.dismiss()
+            }
+        }
+    }
+
+    private fun openMenu() {
+        if (menu.isOpen) {
+            menu.dismiss()
+            return
+        }
+        val app = application as PhoneAgentApp
+        val loc = IntArray(2)
+        bubble.getLocationOnScreen(loc)
+        val cx = loc[0] + bubble.width / 2
+        val cy = loc[1] + bubble.height / 2
+        menu.show(
+            cx, cy,
+            listOf(
+                com.phoneagent.overlay.RadialMenu.Item("🎤", "Talk") { com.phoneagent.call.AssistantFlow.talk(app) },
+                com.phoneagent.overlay.RadialMenu.Item("✂️", "Area") { startAsk(app, whole = false) },
+                com.phoneagent.overlay.RadialMenu.Item("🖥️", "Screen") { startAsk(app, whole = true) },
+                com.phoneagent.overlay.RadialMenu.Item("💬", "Type") { if (!expanded) toggle() },
+                com.phoneagent.overlay.RadialMenu.Item("📞", "Call") { com.phoneagent.call.CallManager.start(app) },
+                com.phoneagent.overlay.RadialMenu.Item("⏹", "Stop") {
+                    com.phoneagent.call.AssistantFlow.cancel(app)
+                    com.phoneagent.call.CallManager.end(app)
+                    app.agent.stop()
+                },
+                com.phoneagent.overlay.RadialMenu.Item("✕", "Hide") {
+                    app.settings.bubbleEnabled = false
+                    stopSelf()
+                }
+            )
+        )
+    }
+
+    /** "Ask about this": lets the user circle part of the screen (or take all of it), then opens the question panel. */
+    private fun startAsk(app: PhoneAgentApp, whole: Boolean) {
+        if (com.phoneagent.service.PhoneAccessibilityService.instance == null) {
+            android.widget.Toast.makeText(app, "Turn on the PhoneAgent Accessibility service first.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        AgentHub.setHideBubble(true)
+        suspend fun grab(rect: android.graphics.Rect?) {
+            kotlinx.coroutines.delay(380)
+            val shot = com.phoneagent.overlay.ScreenGrab.capture(app, rect)
+            if (shot == null) {
+                android.widget.Toast.makeText(app, "Couldn't capture the screen (needs Android 11+).", android.widget.Toast.LENGTH_LONG).show()
+                AgentHub.setHideBubble(false)
+            } else {
+                com.phoneagent.overlay.AreaAsk.show(app, shot)
+            }
+        }
+        if (whole) {
+            scope.launch { grab(null) }
+        } else {
+            com.phoneagent.overlay.RegionPicker.show(app) { rect ->
+                if (rect == null) AgentHub.setHideBubble(false) else scope.launch { grab(rect) }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -119,16 +195,10 @@ class OverlayService : Service() {
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun buildUi() {
-        bubble = TextView(this).apply {
-            text = "🤖"
-            textSize = 24f
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF6D5BD0.toInt())
-            }
-            layoutParams = LinearLayout.LayoutParams(px(56), px(56))
+        bubble = com.phoneagent.overlay.RobotView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(px(66), px(66))
         }
+        menu = com.phoneagent.overlay.RadialMenu(application as PhoneAgentApp)
 
         statusView = TextView(this).apply {
             setTextColor(0xFF9FE8D8.toInt())
@@ -270,7 +340,7 @@ class OverlayService : Service() {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) toggle()
+                    if (!moved) openMenu()
                 }
             }
             true

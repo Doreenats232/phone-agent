@@ -146,40 +146,13 @@ class VoiceService : Service() {
             inCommand = true
             releaseEngine()
             wakeScreen()
-            AgentHub.setStatus("Yes? Listening for your command...")
-            app.speaker.speak("Yes?")
-            main.postDelayed({ startCommandListener() }, 900L)
+            runCatching {
+                android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 90)
+                    .startTone(android.media.ToneGenerator.TONE_PROP_ACK, 150)
+            }
+            AgentHub.setStatus("Listening for your command...")
+            main.postDelayed({ com.phoneagent.call.AssistantFlow.talk(app) { finishCommand() } }, 350L)
         }
-    }
-
-    private fun startCommandListener() {
-        val l = OneShotListener(this, { text -> onCommand(text) }, { reason -> onCommandFailed(reason) })
-        listener = l
-        l.start()
-    }
-
-    private fun onCommand(text: String) {
-        listener = null
-        val lower = text.lowercase().trim()
-        if (lower in STOP_WORDS) {
-            app.agent.stop()
-            app.speaker.speak("Okay, stopped.")
-            finishCommand()
-            return
-        }
-        app.agent.submit(text, "voice")
-        scope.launch {
-            delay(400)
-            AgentHub.running.first { !it }
-            finishCommand()
-        }
-    }
-
-    private fun onCommandFailed(reason: String) {
-        listener = null
-        AgentHub.log("system", "Voice: $reason")
-        if (reason.startsWith("Didn't")) app.speaker.speak("Sorry, I didn't catch that.")
-        finishCommand()
     }
 
     private fun finishCommand() {

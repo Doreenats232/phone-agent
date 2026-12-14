@@ -214,6 +214,34 @@ class PhoneAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Full-screen screenshot as a Bitmap (Android 11+). Used by the "ask about this area" tool. */
+    suspend fun screenshotBitmap(): Bitmap? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        return suspendCancellableCoroutine { cont ->
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                        val bmp = try {
+                            val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                            val copy = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                            screenshot.hardwareBuffer.close()
+                            copy
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (cont.isActive) cont.resume(bmp)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            )
+        }
+    }
+
     private fun encodeJpeg(src: Bitmap): String {
         val maxWidth = 900
         val bmp = if (src.width > maxWidth) {
