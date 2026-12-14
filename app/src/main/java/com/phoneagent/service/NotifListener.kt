@@ -29,6 +29,7 @@ class NotifListener : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val n: Notification = sbn.notification ?: return
         val extras = n.extras ?: return
+        recordForDigest(sbn, n, extras)
         val replyAction = n.actions?.firstOrNull { action ->
             action.remoteInputs?.any { it.allowFreeFormInput } == true
         }
@@ -44,6 +45,20 @@ class NotifListener : NotificationListenerService() {
             sbn.packageName
         }
         Inbox.add(IncomingMsg(sbn.key, sbn.packageName, appLabel, title, text, sbn.postTime, replyAction))
+    }
+
+    private fun recordForDigest(sbn: StatusBarNotification, n: Notification, extras: android.os.Bundle) {
+        if (!(application as com.phoneagent.PhoneAgentApp).settings.logNotifications) return
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0 || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        if (title.isBlank() && text.isBlank()) return
+        val label = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+        } catch (e: Exception) {
+            sbn.packageName
+        }
+        com.phoneagent.messaging.NotifLog.add(this, com.phoneagent.messaging.NotifEntry(sbn.key, label, title, text, sbn.postTime))
     }
 
     companion object {

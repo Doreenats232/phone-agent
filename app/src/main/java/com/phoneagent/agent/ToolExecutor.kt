@@ -14,6 +14,9 @@ import com.phoneagent.core.GalleryImage
 import com.phoneagent.core.MediaItem
 import com.phoneagent.files.AttachmentStore
 import com.phoneagent.tools.ContactLookup
+import com.phoneagent.memory.MemoryStore
+import com.phoneagent.messaging.NotifLog
+import com.phoneagent.tools.WhatsappTools
 import com.phoneagent.tools.MapsTools
 import com.phoneagent.tools.PhoneControls
 import com.phoneagent.weather.Weather
@@ -184,6 +187,17 @@ class ToolExecutor(private val app: PhoneAgentApp) {
         "set_brightness" -> PhoneControls.setBrightness(app, a.optInt("percent", 50))?.let { Result("Error: $it") } ?: Result("Brightness set to ${a.optInt("percent", 50)}%.")
         "media_control" -> if (PhoneControls.mediaKey(app, a.optString("action"))) Result("Sent ${a.optString("action")} to the media player.") else Result("Error: couldn't send the media key.")
         "open_settings_page" -> if (PhoneControls.openSettingsPage(app, a.optString("page"))) Result("Opened the ${a.optString("page")} settings page.") else Result("Error: couldn't open that page.")
+        "remember" -> MemoryStore.add(app, a.optString("fact"))?.let { Result("Not saved: $it") } ?: Result("Saved.")
+        "list_memories" -> {
+            val m = MemoryStore.all(app)
+            Result(if (m.isEmpty()) "Nothing saved yet." else m.joinToString("\n") { "id=${it.id} | ${it.text}" })
+        }
+        "forget" -> Result(if (MemoryStore.remove(app, a.optInt("id", -1))) "Forgotten." else "Error: no memory with that id.")
+        "notification_digest" -> Result(
+            if (!settings.logNotifications) "The notification log is switched off in Settings."
+            else NotifLog.digest(app, a.optInt("hours", 12), a.optString("app"), a.optInt("count", 30))
+        )
+        "whatsapp_send" -> whatsappSend(a)
         "gmail_send" -> {
             var to = a.optString("to").trim()
             if (!to.contains("@")) {
@@ -330,6 +344,42 @@ class ToolExecutor(private val app: PhoneAgentApp) {
         }
     }
 
+
+
+    private suspend fun whatsappSend(a: JSONObject): Result {
+        val to = a.optString("to").trim()
+        val text = a.optString("text").trim()
+        if (to.isEmpty() || text.isEmpty()) return Result("Error: to and text are required.")
+        val raw = if (to.any { it.isLetter() }) {
+            if (!ContactLookup.hasPermission(app)) return Result("Error: Contacts permission isn't granted, so I can't look up \"$to\".")
+            ContactLookup.find(app, to).firstOrNull { it.phones.isNotEmpty() }?.phones?.first()
+                ?: return Result("Error: no contact with a phone number matches \"$to\".")
+        } else to
+        val number = WhatsappTools.normalize(app, raw)
+            ?: return Result("Error: I need that number with its country code (like +256...). Ask the user.")
+        gate(Safety.Kind.SEND, "WhatsApp to $to: \"$text\"")?.let { return it }
+        AgentHub.setStatus("Opening WhatsApp chat...")
+        val uri = android.net.Uri.parse("https://wa.me/$number?text=" + android.net.Uri.encode(text))
+        var launched = false
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b", null)) {
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (pkg != null) i.setPackage(pkg)
+            if (runCatching { app.startActivity(i) }.isSuccess) {
+                launched = true
+                break
+            }
+        }
+        if (!launched) return Result("Error: couldn't open WhatsApp.")
+        delay(3500)
+        val svc = service ?: return Result("Opened the chat with the message typed in. Accessibility is off, so the user must tap Send.")
+        repeat(3) {
+            svc.snapshot()
+            val ref = svc.findExact("Send") ?: svc.findByLabel("Send")
+            if (ref != null && svc.clickRef(ref)) return Result("WhatsApp message sent to $to.")
+            delay(1000)
+        }
+        return Result("Opened the chat with the message typed in, but couldn't find the Send button. Use read_screen and tap Send.")
+    }
 
     private suspend fun getWeather(a: JSONObject): Result {
         val place = a.optString("place").trim()

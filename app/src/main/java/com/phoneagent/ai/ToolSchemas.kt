@@ -319,6 +319,34 @@ object ToolSchemas {
                 listOf("page")
             ),
             tool(
+                "remember",
+                "Save one short lasting fact or preference the user told you (e.g. 'Mum's name is Grace', 'prefers short answers'). Never save passwords, PINs or card numbers.",
+                mapOf("fact" to prop("string", "the fact, one short sentence")),
+                listOf("fact")
+            ),
+            tool("list_memories", "List the facts saved about the user, with ids."),
+            tool(
+                "forget",
+                "Delete one saved fact by id from list_memories.",
+                mapOf("id" to prop("integer", "memory id")),
+                listOf("id")
+            ),
+            tool(
+                "notification_digest",
+                "Summarise-ready list of recent notifications from all apps (answers 'what did I miss?'). Needs notification access.",
+                mapOf(
+                    "hours" to prop("integer", "how far back, default 12"),
+                    "app" to prop("string", "optional app name filter"),
+                    "count" to prop("integer", "max items, default 30")
+                )
+            ),
+            tool(
+                "whatsapp_send",
+                "Send a WhatsApp message to a person by contact name or phone number. Opens the chat with the text typed and presses Send. The user is asked to confirm first.",
+                mapOf("to" to prop("string", "contact name or phone number"), "text" to prop("string", "the message")),
+                listOf("to", "text")
+            ),
+            tool(
                 "read_screen",
                 "Re-read the current screen as a node list. Use after the screen changed without your action."
             ),

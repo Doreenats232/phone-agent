@@ -142,6 +142,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 
     var dailyOn by remember { mutableStateOf(s.dailyHeadsUp) }
+    var memories by remember { mutableStateOf(com.phoneagent.memory.MemoryStore.all(ctx)) }
+    var logNotifs by remember { mutableStateOf(s.logNotifications) }
     var country by remember { mutableStateOf(s.countryCode) }
     var natural by remember { mutableStateOf(s.naturalVoice) }
     var voiceName by remember { mutableStateOf(s.voiceName) }
@@ -355,6 +357,33 @@ fun SettingsScreen(onBack: () -> Unit) {
                         toast("Disconnected. To fully revoke, remove PhoneAgent at myaccount.google.com/permissions")
                     }) { Text("Disconnect") }
                 }
+            }
+
+            SectionCard("Memory and notification log") {
+                Text(
+                    if (memories.isEmpty()) "Nothing remembered yet. Tell the agent things like \"my mum is Grace\" or \"I prefer short answers\"."
+                    else "Remembered (${memories.size}):\n" + memories.takeLast(12).joinToString("\n") { "- ${it.text}" },
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (memories.isNotEmpty()) {
+                    Button(onClick = {
+                        com.phoneagent.memory.MemoryStore.clear(ctx)
+                        memories = emptyList()
+                        toast("Memory cleared")
+                    }) { Text("Clear memory") }
+                }
+                SwitchRow(
+                    title = "Keep a notification log",
+                    subtitle = "Lets you ask \"what did I miss?\". Stays on this phone.",
+                    checked = logNotifs
+                ) {
+                    logNotifs = it
+                    s.logNotifications = it
+                }
+                Button(onClick = {
+                    com.phoneagent.messaging.NotifLog.clear(ctx)
+                    toast("Notification log cleared")
+                }) { Text("Clear notification log") }
             }
 
             SectionCard("Reminders & special days") {

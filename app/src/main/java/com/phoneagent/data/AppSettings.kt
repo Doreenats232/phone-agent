@@ -46,6 +46,12 @@ class AppSettings(context: Context) {
             putBool("bubble_on", value)
         }
 
+    var logNotifications: Boolean
+        get() = bool("log_notifs", true)
+        set(value) {
+            putBool("log_notifs", value)
+        }
+
     var naturalVoice: Boolean
         get() = bool("natural_voice", true)
         set(value) {
