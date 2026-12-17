@@ -154,7 +154,7 @@ fun ChatScreen(vm: ChatViewModel, onSettings: () -> Unit, onHistory: () -> Unit)
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1A1236), Color(0xFF0F0A1F), Color(0xFF0F0A1F))))) {
+        Column(modifier = Modifier.padding(padding).fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF0C1524), Color(0xFF05080F), Color(0xFF05080F))))) {
             StatusBar(status = status, running = running, onStop = { vm.stop() })
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),

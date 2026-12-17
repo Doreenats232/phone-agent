@@ -57,12 +57,12 @@ fun CallScreen(vm: ChatViewModel) {
         label = "pulse"
     )
 
-    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0A0716))) {
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF05080F))) {
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("PhoneAgent", color = Color(0xFFC4B5FD), fontSize = 14.sp, letterSpacing = 3.sp)
+            Text("TITAN", color = Color(0xFF8FD8F0), fontSize = 14.sp, letterSpacing = 3.sp)
             Spacer(Modifier.height(10.dp))
             Text(
                 text = when (phase) {
@@ -70,12 +70,12 @@ fun CallScreen(vm: ChatViewModel) {
                     "speaking" -> "Speaking..."
                     else -> "Listening..."
                 },
-                color = Color(0xFFF5F0FF),
+                color = Color(0xFFEAF6FF),
                 fontSize = 26.sp
             )
             if (phase == "thinking" && status.isNotBlank() && status != "Idle") {
                 Spacer(Modifier.height(6.dp))
-                Text(status, color = Color(0xFF9A8BC7), fontSize = 13.sp, textAlign = TextAlign.Center)
+                Text(status, color = Color(0xFF8FB4CC), fontSize = 13.sp, textAlign = TextAlign.Center)
             }
 
             MediaPanel()
@@ -83,14 +83,14 @@ fun CallScreen(vm: ChatViewModel) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier.size(250.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }
-                        .alpha(0.55f).background(Color(0xFF2B1659), CircleShape)
+                        .alpha(0.55f).background(Color(0xFF0C2A3A), CircleShape)
                 )
                 Box(
                     modifier = Modifier.size(180.dp).graphicsLayer { scaleX = 1f + (pulse - 1f) * 0.7f; scaleY = 1f + (pulse - 1f) * 0.7f }
-                        .background(Color(0xFF5B2BC4), CircleShape)
+                        .background(Color(0xFF17789A), CircleShape)
                 )
                 Box(
-                    modifier = Modifier.size(108.dp).background(Color(0xFFA855F7), CircleShape),
+                    modifier = Modifier.size(108.dp).background(Color(0xFF27D3FF), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -105,7 +105,7 @@ fun CallScreen(vm: ChatViewModel) {
             if (lastUser.isNotBlank()) {
                 Text(
                     text = "You: $lastUser",
-                    color = Color(0xFF9A8BC7),
+                    color = Color(0xFF8FB4CC),
                     fontSize = 13.sp,
                     maxLines = 2,
                     textAlign = TextAlign.Center
@@ -115,7 +115,7 @@ fun CallScreen(vm: ChatViewModel) {
             if (lastReply.isNotBlank()) {
                 Text(
                     text = lastReply,
-                    color = Color(0xFFEDE9FE),
+                    color = Color(0xFFEAF6FF),
                     fontSize = 15.sp,
                     maxLines = 5,
                     textAlign = TextAlign.Center

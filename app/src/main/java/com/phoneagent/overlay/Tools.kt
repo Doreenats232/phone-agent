@@ -100,8 +100,8 @@ class RadialMenu(private val app: PhoneAgentApp) {
                     gravity = Gravity.CENTER
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(0xFF241B4D.toInt())
-                        setStroke(dp(app, 2), 0xFFA78BFA.toInt())
+                        setColor(0xFF0C2A3A.toInt())
+                        setStroke(dp(app, 2), 0xFF27D3FF.toInt())
                     }
                     layoutParams = LinearLayout.LayoutParams(size, size)
                 }
@@ -165,7 +165,7 @@ object RegionPicker {
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = dp(ctx, 4).toFloat()
-            color = 0xFFA78BFA.toInt()
+            color = 0xFF27D3FF.toInt()
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
@@ -284,18 +284,18 @@ object AreaAsk {
             setImageBitmap(shot.preview)
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
-            background = GradientDrawable().apply { cornerRadius = dp(app, 12).toFloat(); setColor(0xFF0F0A1F.toInt()) }
+            background = GradientDrawable().apply { cornerRadius = dp(app, 12).toFloat(); setColor(0xFF05080F.toInt()) }
             layoutParams = LinearLayout.LayoutParams(dp(app, 84), dp(app, 84)).apply { rightMargin = dp(app, 12) }
         }
         val heading = TextView(app).apply {
             text = "Ask about this"
-            setTextColor(0xFFF5F0FF.toInt())
+            setTextColor(0xFFEAF6FF.toInt())
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
         }
         val sub = TextView(app).apply {
             text = "Pick a quick question, or type or speak your own."
-            setTextColor(0xFFA99CD6.toInt())
+            setTextColor(0xFF8FB4CC.toInt())
             textSize = 12.5f
         }
         val headText = LinearLayout(app).apply {
@@ -306,7 +306,7 @@ object AreaAsk {
         }
         val close = TextView(app).apply {
             text = "✕"
-            setTextColor(0xFFC9BFEE.toInt())
+            setTextColor(0xFF8FB4CC.toInt())
             textSize = 17f
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(dp(app, 40), dp(app, 40))
@@ -322,14 +322,14 @@ object AreaAsk {
 
         val input = EditText(app).apply {
             hint = "Ask about this..."
-            setHintTextColor(0xFF8F82C2.toInt())
+            setHintTextColor(0xFF6F93A8.toInt())
             setTextColor(Color.WHITE)
             textSize = 15f
             maxLines = 3
             background = GradientDrawable().apply {
                 cornerRadius = dp(app, 22).toFloat()
-                setColor(0xFF1A1333.toInt())
-                setStroke(dp(app, 1), 0xFF2E2559.toInt())
+                setColor(0xFF0C1524.toInt())
+                setStroke(dp(app, 1), 0xFF17324A.toInt())
             }
             setPadding(dp(app, 16), dp(app, 10), dp(app, 16), dp(app, 10))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -351,7 +351,7 @@ object AreaAsk {
             layoutParams = LinearLayout.LayoutParams(dp(app, 46), dp(app, 46)).apply { leftMargin = dp(app, 8) }
             setOnClickListener { onClick() }
         }
-        val mic = round("🎤", 0xFF7C5CFF.toInt()) {}
+        val mic = round("🎤", 0xFF17789A.toInt()) {}
         mic.setOnClickListener {
             listener?.cancel()
             mic.text = "…"
@@ -362,7 +362,7 @@ object AreaAsk {
             listener = l
             l.start()
         }
-        val go = round("➤", 0xFF8B5CF6.toInt()) { send(input.text.toString()) }
+        val go = round("➤", 0xFF27D3FF.toInt()) { send(input.text.toString()) }
 
         val chips = LinearLayout(app).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -374,13 +374,13 @@ object AreaAsk {
                 addView(TextView(app).apply {
                     text = q
                     textSize = 13f
-                    setTextColor(0xFFEDE9FE.toInt())
+                    setTextColor(0xFFEAF6FF.toInt())
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(dp(app, 14), dp(app, 8), dp(app, 14), dp(app, 8))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(app, 20).toFloat()
-                        setColor(0xFF2B2160.toInt())
-                        setStroke(dp(app, 1), 0x88A78BFA.toInt())
+                        setColor(0xFF0C2A3A.toInt())
+                        setStroke(dp(app, 1), 0x8827D3FF.toInt())
                     }
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(app, 8) }
                     setOnClickListener { send(q) }
@@ -404,8 +404,8 @@ object AreaAsk {
             setPadding(dp(app, 16), dp(app, 14), dp(app, 16), dp(app, 14))
             background = GradientDrawable().apply {
                 cornerRadius = dp(app, 28).toFloat()
-                setColor(0xF2120C2A.toInt())
-                setStroke(dp(app, 1), 0x66A78BFA.toInt())
+                setColor(0xF20C1524.toInt())
+                setStroke(dp(app, 1), 0x6627D3FF.toInt())
             }
             addView(headRow)
             addView(chipScroll)

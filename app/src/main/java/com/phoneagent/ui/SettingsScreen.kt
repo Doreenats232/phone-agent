@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -201,60 +203,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SectionCard("AI brain (OpenAI-compatible)") {
-                Text(
-                    "Any Chat Completions endpoint with function calling works: OpenAI, OpenRouter, Groq, Together, or a local server such as LM Studio.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text("Base URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text("API key") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text("Model (must support tool calling)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = {
-                        saveText()
-                        toast("Saved")
-                    }) { Text("Save") }
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(
-                        enabled = !testing,
-                        onClick = {
-                            saveText()
-                            testing = true
-                            testResult = "Testing..."
-                            scope.launch {
-                                testResult = runCatching { OpenAiClient(s).testConnection() }.fold(
-                                    onSuccess = { "Connected: $it" },
-                                    onFailure = { "Failed: ${it.message}" }
-                                )
-                                testing = false
-                            }
-                        }
-                    ) { Text("Test connection") }
-                }
-                if (testResult.isNotEmpty()) {
-                    Text(testResult, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
+            GroupLabel("VOICE")
             SectionCard("Voice & wake word") {
                 SwitchRow(
                     title = "Always-listening voice",
@@ -338,24 +287,58 @@ fun SettingsScreen(onBack: () -> Unit) {
                 ) { Text(if (downloading) "Downloading..." else "Download offline Vosk model") }
             }
 
-            SectionCard("Google account (Gmail and Calendar)") {
+            GroupLabel("BRAIN")
+            SectionCard("AI brain (OpenAI-compatible)") {
                 Text(
-                    if (gOn) "Connected${if (gEmail.isNotBlank()) ": $gEmail" else ""}" else "Not connected",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    "Lets the agent read your calendar and mail, add events, and send email (always asks you first unless auto-send is on).",
+                    "Any Chat Completions endpoint with function calling works: OpenAI, OpenRouter, Groq, Together, or a local server such as LM Studio.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Button(onClick = { connectGoogle() }) { Text(if (gOn) "Reconnect Google" else "Sign in with Google") }
-                if (gOn) {
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Base URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it },
+                    label = { Text("Model (must support tool calling)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = {
-                        s.googleConnected = false
-                        s.googleEmail = ""
-                        gOn = false
-                        gEmail = ""
-                        toast("Disconnected. To fully revoke, remove PhoneAgent at myaccount.google.com/permissions")
-                    }) { Text("Disconnect") }
+                        saveText()
+                        toast("Saved")
+                    }) { Text("Save") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        enabled = !testing,
+                        onClick = {
+                            saveText()
+                            testing = true
+                            testResult = "Testing..."
+                            scope.launch {
+                                testResult = runCatching { OpenAiClient(s).testConnection() }.fold(
+                                    onSuccess = { "Connected: $it" },
+                                    onFailure = { "Failed: ${it.message}" }
+                                )
+                                testing = false
+                            }
+                        }
+                    ) { Text("Test connection") }
+                }
+                if (testResult.isNotEmpty()) {
+                    Text(testResult, style = MaterialTheme.typography.bodySmall)
                 }
             }
 
@@ -386,6 +369,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }) { Text("Clear notification log") }
             }
 
+            GroupLabel("AUTOMATION")
             SectionCard("Reminders & special days") {
                 SwitchRow(
                     title = "Daily heads-up (8:00 AM)",
@@ -456,6 +440,29 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
             }
 
+            GroupLabel("ACCOUNTS")
+            SectionCard("Google account (Gmail and Calendar)") {
+                Text(
+                    if (gOn) "Connected${if (gEmail.isNotBlank()) ": $gEmail" else ""}" else "Not connected",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "Lets the agent read your calendar and mail, add events, and send email (always asks you first unless auto-send is on).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = { connectGoogle() }) { Text(if (gOn) "Reconnect Google" else "Sign in with Google") }
+                if (gOn) {
+                    Button(onClick = {
+                        s.googleConnected = false
+                        s.googleEmail = ""
+                        gOn = false
+                        gEmail = ""
+                        toast("Disconnected. To fully revoke, remove PhoneAgent at myaccount.google.com/permissions")
+                    }) { Text("Disconnect") }
+                }
+            }
+
+            GroupLabel("SECURITY")
             SectionCard("Unlock (security warning)") {
                 Text(
                     "Warning: PIN unlock lets PhoneAgent unlock this phone when asked. Anyone who can speak the wake word near it could use that. Keep it off unless you need it, and set a passphrase. The PIN is encrypted with the Android Keystore. Off by default.",
@@ -549,6 +556,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
             }
 
+            GroupLabel("PHONE")
             SectionCard("Installed apps") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = {
@@ -645,17 +653,38 @@ fun SettingsScreen(onBack: () -> Unit) {
 }
 
 @Composable
+private fun GroupLabel(label: String) {
+    Text(
+        label,
+        color = MaterialTheme.colorScheme.primary,
+        fontSize = 12.sp,
+        letterSpacing = 3.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 4.dp, top = 10.dp)
+    )
+}
+
+@Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    var open by remember { mutableStateOf(title.startsWith("Voice") || title.startsWith("AI brain")) }
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable { open = !open }
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(if (open) "\u2304" else "\u203A", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
+            }
+            if (open) content()
         }
     }
 }

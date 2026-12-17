@@ -90,15 +90,15 @@ object SiriOverlay {
 
     private fun pill(c: Context, label: String, onClick: () -> Unit) = TextView(c).apply {
         text = label
-        setTextColor(0xFFEDE9FE.toInt())
+        setTextColor(0xFFEAF6FF.toInt())
         textSize = 13f
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
         setPadding(px(c, 16), px(c, 8), px(c, 16), px(c, 8))
         background = GradientDrawable().apply {
             cornerRadius = px(c, 20).toFloat()
-            setColor(0xFF2B2160.toInt())
-            setStroke(px(c, 1), 0x88A78BFA.toInt())
+            setColor(0xFF0C2A3A.toInt())
+            setStroke(px(c, 1), 0x8827D3FF.toInt())
         }
         setOnClickListener { onClick() }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = px(c, 8) }
@@ -110,12 +110,12 @@ object SiriOverlay {
 
         val waveView = WaveView(app).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(app, 64)) }
         val titleView = TextView(app).apply {
-            setTextColor(0xFFF5F0FF.toInt())
+            setTextColor(0xFFEAF6FF.toInt())
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
         }
         val bodyView = TextView(app).apply {
-            setTextColor(0xFFC9BFEE.toInt())
+            setTextColor(0xFF8FB4CC.toInt())
             textSize = 14.5f
             setLineSpacing(0f, 1.1f)
             setTextIsSelectable(true)
@@ -145,7 +145,7 @@ object SiriOverlay {
         }
         val close = TextView(app).apply {
             text = "✕"
-            setTextColor(0xFFC9BFEE.toInt())
+            setTextColor(0xFF8FB4CC.toInt())
             textSize = 16f
             gravity = Gravity.CENTER
             layoutParams = FrameLayout.LayoutParams(px(app, 40), px(app, 40), Gravity.TOP or Gravity.END)
@@ -163,8 +163,8 @@ object SiriOverlay {
         val card = FrameLayout(app).apply {
             background = GradientDrawable().apply {
                 cornerRadius = px(app, 28).toFloat()
-                setColor(0xF2120C2A.toInt())
-                setStroke(px(app, 1), 0x66A78BFA.toInt())
+                setColor(0xF20C1524.toInt())
+                setStroke(px(app, 1), 0x6627D3FF.toInt())
             }
             addView(column)
             addView(close)
