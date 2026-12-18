@@ -52,6 +52,12 @@ class AppSettings(context: Context) {
             putBool("log_notifs", value)
         }
 
+    var accurateListening: Boolean
+        get() = bool("accurate_listening", true)
+        set(value) {
+            putBool("accurate_listening", value)
+        }
+
     var naturalVoice: Boolean
         get() = bool("natural_voice", true)
         set(value) {

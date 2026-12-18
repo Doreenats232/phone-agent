@@ -44,7 +44,7 @@ class VoiceService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var engine: WakeEngine? = null
-    private var listener: OneShotListener? = null
+    private var listener: SmartListener? = null
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var inCommand = false
 

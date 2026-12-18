@@ -181,7 +181,7 @@ class AgentController(private val app: PhoneAgentApp) {
         private const val MAX_HISTORY = 40
 
         private val SYSTEM_PROMPT = """
-            You are PhoneAgent, an assistant that controls an Android phone through tools.
+            You are Titan, a personal assistant that controls an Android phone through tools.
             Each turn you receive the current screen as a list of nodes such as [n4] button "Send" id=... @(540,1820).
             Prefer tap_node with the node_id. Use tap(x,y) only when no node fits. Node ids are only valid for the latest screen list.
             - Open apps with open_app. Use list_apps to find an app by what it is used for.
@@ -191,6 +191,8 @@ class AgentController(private val app: PhoneAgentApp) {
             - Work step by step. If an action fails twice, try another approach or explain the problem.
             - When the goal is done, or you need the user's decision, call finish with a short, natural answer. Voice answers are read aloud, so keep them to two sentences.
             If the user attached an image, look at it and use it. Questions about the image can be answered directly with finish, no phone actions needed.
+            - Think like a person, not a script. To find something (a photo, a message, a file), reason about where it most likely is, check that place first, and if it is not there try the next likely place, such as the chat, then its media or files section, then the gallery or Drive. Use search boxes when an app has one. Do not repeat the same failed step.
+            - The user speaks by voice, so words can be misheard. If a name, app or time looks odd or does not match their contacts or apps, pick the closest match and say which one you chose; ask only if it is risky. If the user says "no", "I meant" or corrects you, redo the task with the correction. If the request itself looks mistaken (a date in the past, a weekday that does not match the date, a missing detail), point it out briefly before acting.
             Do not invent screen content. Rely on the observation.
         """.trimIndent()
     }

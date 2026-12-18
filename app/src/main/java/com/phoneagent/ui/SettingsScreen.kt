@@ -148,6 +148,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var logNotifs by remember { mutableStateOf(s.logNotifications) }
     var country by remember { mutableStateOf(s.countryCode) }
     var natural by remember { mutableStateOf(s.naturalVoice) }
+    var accurate by remember { mutableStateOf(s.accurateListening) }
     var voiceName by remember { mutableStateOf(s.voiceName) }
     var gOn by remember { mutableStateOf(s.googleConnected) }
     var gEmail by remember { mutableStateOf(s.googleEmail) }
@@ -419,6 +420,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                 ) {
                     speak = it
                     s.speakReplies = it
+                }
+                SwitchRow(
+                    title = "Accurate listening (Gemini)",
+                    subtitle = "Gemini transcribes what you say, using your contact and app names as hints. Needs internet and the Gemini endpoint; otherwise the phone's recognizer is used.",
+                    checked = accurate
+                ) {
+                    accurate = it
+                    s.accurateListening = it
                 }
                 SwitchRow(
                     title = "Natural voice (Gemini)",

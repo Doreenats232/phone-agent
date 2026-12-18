@@ -10,7 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.phoneagent.PhoneAgentApp
 import com.phoneagent.call.CallManager
 import com.phoneagent.core.AgentHub
-import com.phoneagent.voice.OneShotListener
+import com.phoneagent.voice.SmartListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,7 +46,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val inCall: StateFlow<Boolean> = CallManager.inCall
     val callPhase: StateFlow<String> = CallManager.phase
 
-    private var listener: OneShotListener? = null
+    private var listener: SmartListener? = null
 
     fun send(text: String) {
         val img = _attached.value
@@ -120,7 +120,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _listening.value = true
-        val l = OneShotListener(
+        val l = SmartListener(
             getApplication<Application>(),
             { text ->
                 _listening.value = false

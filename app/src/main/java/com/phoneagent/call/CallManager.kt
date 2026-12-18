@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import com.phoneagent.PhoneAgentApp
 import com.phoneagent.core.AgentHub
-import com.phoneagent.voice.OneShotListener
+import com.phoneagent.voice.SmartListener
 import com.phoneagent.voice.VoiceService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +35,7 @@ object CallManager {
     val phase: StateFlow<String> = _phase.asStateFlow()
 
     private var job: Job? = null
-    private var listener: OneShotListener? = null
+    private var listener: SmartListener? = null
     private var callError = ""
     private var voiceWasOn = false
 
@@ -100,7 +100,7 @@ object CallManager {
     }
 
     private suspend fun listenOnce(context: Context): String? = suspendCancellableCoroutine { cont ->
-        val l = OneShotListener(
+        val l = SmartListener(
             context,
             { t -> if (cont.isActive) cont.resume(t) },
             { r ->

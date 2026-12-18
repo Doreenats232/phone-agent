@@ -30,7 +30,7 @@ import com.phoneagent.PhoneAgentApp
 import com.phoneagent.call.AssistantFlow
 import com.phoneagent.core.AgentHub
 import com.phoneagent.service.PhoneAccessibilityService
-import com.phoneagent.voice.OneShotListener
+import com.phoneagent.voice.SmartListener
 import java.io.ByteArrayOutputStream
 import kotlin.math.cos
 import kotlin.math.max
@@ -274,7 +274,7 @@ object ScreenGrab {
 object AreaAsk {
 
     private var root: View? = null
-    private var listener: OneShotListener? = null
+    private var listener: SmartListener? = null
 
     fun show(app: PhoneAgentApp, shot: ScreenGrab.Shot) {
         dismiss(app, keepHidden = true)
@@ -355,7 +355,7 @@ object AreaAsk {
         mic.setOnClickListener {
             listener?.cancel()
             mic.text = "…"
-            val l = OneShotListener(app, { t -> mic.text = "🎤"; send(t) }, { r ->
+            val l = SmartListener(app, { t -> mic.text = "🎤"; send(t) }, { r ->
                 mic.text = "🎤"
                 Toast.makeText(app, r, Toast.LENGTH_SHORT).show()
             })

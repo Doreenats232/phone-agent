@@ -3,7 +3,7 @@ package com.phoneagent.call
 import com.phoneagent.PhoneAgentApp
 import com.phoneagent.core.AgentHub
 import com.phoneagent.core.SiriState
-import com.phoneagent.voice.OneShotListener
+import com.phoneagent.voice.SmartListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,7 +20,7 @@ object AssistantFlow {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val stopWords = setOf("stop", "cancel", "never mind", "nevermind", "stop it")
-    private var listener: OneShotListener? = null
+    private var listener: SmartListener? = null
     private var job: Job? = null
     private var done: (() -> Unit)? = null
 
@@ -31,7 +31,7 @@ object AssistantFlow {
         }
         done = onDone
         AgentHub.setSiri(SiriState.LISTENING)
-        val l = OneShotListener(app, { text -> onText(app, text) }, { reason -> onFail(app, reason) })
+        val l = SmartListener(app, { text -> onText(app, text) }, { reason -> onFail(app, reason) })
         listener = l
         l.start()
     }
