@@ -10,6 +10,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         applicationId = "com.phoneagent.app"
         minSdk = 26
         targetSdk = 34
@@ -90,6 +91,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.android.gms:play-services-auth:21.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // Built-in offline wake word with any typed phrase (library is fetched by the build workflow)
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
 
     // Offline wake word (primary)
     implementation("ai.picovoice:porcupine-android:3.0.2")

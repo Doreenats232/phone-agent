@@ -106,6 +106,17 @@ class VoiceService : Service() {
                 onEngineError("Porcupine: ${ex.message}")
             }
         }
+        if (!started) {
+            try {
+                val phrases = s.wakeLabel.split(",", ";").map { it.trim() }.filter { it.isNotEmpty() }
+                val sherpa = SherpaEngine(this, phrases, { onWakeDetected() }, { msg -> onEngineError(msg) })
+                sherpa.start()
+                engine = sherpa
+                started = true
+            } catch (ex: Throwable) {
+                onEngineError("Wake word: ${ex.message}")
+            }
+        }
         if (!started && s.useVosk) {
             val dir = File(filesDir, "vosk-model")
             if (dir.isDirectory) {
@@ -122,7 +133,7 @@ class VoiceService : Service() {
         val status = if (started) {
             "Listening for \"$displayLabel\"..."
         } else {
-            "No wake engine running. Add a Picovoice key or download the offline model in Settings."
+            "No wake engine running. Check the wake phrase in Settings (English letters only)."
         }
         AgentHub.setStatus(status)
         updateNotification(status)

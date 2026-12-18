@@ -238,7 +238,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 OutlinedTextField(
                     value = wakeLabel,
                     onValueChange = { wakeLabel = it },
-                    label = { Text("Wake phrase label, e.g. Hey Phone") },
+                    label = { Text("Your wake word: type any English words, e.g. Hey Titan") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
