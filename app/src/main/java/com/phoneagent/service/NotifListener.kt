@@ -29,6 +29,10 @@ class NotifListener : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val n: Notification = sbn.notification ?: return
         val extras = n.extras ?: return
+        if (n.category == "missed_call") {
+            handleMissedCall(sbn, extras)
+            return
+        }
         recordForDigest(sbn, n, extras)
         val replyAction = n.actions?.firstOrNull { action ->
             action.remoteInputs?.any { it.allowFreeFormInput } == true
@@ -45,6 +49,19 @@ class NotifListener : NotificationListenerService() {
             sbn.packageName
         }
         Inbox.add(IncomingMsg(sbn.key, sbn.packageName, appLabel, title, text, sbn.postTime, replyAction))
+    }
+
+    private val seenMissed = HashSet<String>()
+
+    private fun handleMissedCall(sbn: StatusBarNotification, extras: android.os.Bundle) {
+        val app = application as com.phoneagent.PhoneAgentApp
+        if (!app.settings.alertCalls) return
+        if (!seenMissed.add(sbn.key + "|" + sbn.postTime / 60_000L)) return
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val who = if (title.isBlank() || title.contains("missed", true)) text else title
+        val msg = if (who.isBlank()) "You missed a call." else "You missed a call from $who."
+        com.phoneagent.automation.Alerts.notify(this, 7104, "Missed call", msg, "Hey ${app.settings.callName}, $msg")
     }
 
     private fun recordForDigest(sbn: StatusBarNotification, n: Notification, extras: android.os.Bundle) {

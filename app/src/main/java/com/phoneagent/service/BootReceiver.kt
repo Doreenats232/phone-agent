@@ -20,6 +20,8 @@ class BootReceiver : BroadcastReceiver() {
             runCatching {
                 com.phoneagent.reminders.ReminderScheduler.rescheduleAll(context)
                 com.phoneagent.reminders.ReminderScheduler.scheduleDaily(context)
+                com.phoneagent.automation.ScheduledScheduler.rescheduleAll(context)
+                com.phoneagent.automation.Pulse.schedule(context)
             }
         }
         if (app.settings.bubbleEnabled && android.provider.Settings.canDrawOverlays(context) &&

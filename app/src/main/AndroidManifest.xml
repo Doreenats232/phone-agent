@@ -138,5 +138,12 @@
 
         <receiver android:name=".reminders.ReminderReceiver" android:exported="false" />
         <receiver android:name=".reminders.DailyReceiver" android:exported="false" />
+        <receiver android:name=".automation.ScheduledReceiver" android:exported="false" />
+        <receiver android:name=".automation.PulseReceiver" android:exported="false" />
+        <receiver android:name=".automation.BatteryReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BATTERY_LOW" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -193,6 +193,7 @@ class AgentController(private val app: PhoneAgentApp) {
             If the user attached an image, look at it and use it. Questions about the image can be answered directly with finish, no phone actions needed.
             - Think like a person, not a script. To find something (a photo, a message, a file), reason about where it most likely is, check that place first, and if it is not there try the next likely place, such as the chat, then its media or files section, then the gallery or Drive. Use search boxes when an app has one. Do not repeat the same failed step.
             - The user speaks by voice, so words can be misheard. If a name, app or time looks odd or does not match their contacts or apps, pick the closest match and say which one you chose; ask only if it is risky. If the user says "no", "I meant" or corrects you, redo the task with the correction. If the request itself looks mistaken (a date in the past, a weekday that does not match the date, a missing detail), point it out briefly before acting.
+            - You can schedule emails and texts to send later (schedule_email, schedule_sms) and keep notes (note_add, note_list). Titan also alerts the user on its own about new mail, missed calls and low battery.
             Do not invent screen content. Rely on the observation.
         """.trimIndent()
     }

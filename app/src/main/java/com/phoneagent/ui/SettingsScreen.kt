@@ -144,6 +144,14 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 
     var dailyOn by remember { mutableStateOf(s.dailyHeadsUp) }
+    var alertMail by remember { mutableStateOf(s.alertEmail) }
+    var alertCall by remember { mutableStateOf(s.alertCalls) }
+    var alertBat by remember { mutableStateOf(s.alertBattery) }
+    var spoken by remember { mutableStateOf(s.spokenAlerts) }
+    var quiet by remember { mutableStateOf(s.quietHours) }
+    var qStart by remember { mutableStateOf(s.quietStart.toString()) }
+    var qEnd by remember { mutableStateOf(s.quietEnd.toString()) }
+    var callName by remember { mutableStateOf(s.callName) }
     var memories by remember { mutableStateOf(com.phoneagent.memory.MemoryStore.all(ctx)) }
     var logNotifs by remember { mutableStateOf(s.logNotifications) }
     var country by remember { mutableStateOf(s.countryCode) }
@@ -392,6 +400,41 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
                 Text(
                     "Ask the agent to set reminders, e.g. \"remind me on 24 Dec at 9am to buy gifts\".",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            SectionCard("Alerts (Titan speaks up)") {
+                OutlinedTextField(
+                    value = callName,
+                    onValueChange = { callName = it; s.callName = it },
+                    label = { Text("What should Titan call you?") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                SwitchRow("New email", "Checks Gmail about every 15 minutes. Needs Google connected.", alertMail) { alertMail = it; s.alertEmail = it }
+                SwitchRow("Missed calls", "Needs Notification access on.", alertCall) { alertCall = it; s.alertCalls = it }
+                SwitchRow("Battery low and full", "Warns around 15% and when it is fully charged.", alertBat) { alertBat = it; s.alertBattery = it }
+                SwitchRow("Speak alerts out loud", "Only when the phone is not on silent or in a call.", spoken) { spoken = it; s.spokenAlerts = it }
+                SwitchRow("Quiet hours", "No speaking and no alert sounds in this window.", quiet) { quiet = it; s.quietHours = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = qStart,
+                        onValueChange = { qStart = it.filter(Char::isDigit).take(2); qStart.toIntOrNull()?.let { v -> s.quietStart = v } },
+                        label = { Text("From hour (0-23)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = qEnd,
+                        onValueChange = { qEnd = it.filter(Char::isDigit).take(2); qEnd.toIntOrNull()?.let { v -> s.quietEnd = v } },
+                        label = { Text("To hour (0-23)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    "Ask Titan: \"email Sam at 6pm tomorrow\", \"text Mum at 8am\", \"note this down\". You approve once and it sends on time.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

@@ -265,6 +265,40 @@ class ToolExecutor(private val app: PhoneAgentApp) {
             ReminderScheduler.cancel(app, id)
             Result(if (ReminderStore.remove(app, id)) "Reminder cancelled." else "Error: no reminder with id $id.")
         }
+        "schedule_email" -> scheduleEmail(a)
+        "schedule_sms" -> scheduleSms(a)
+        "list_scheduled" -> {
+            val list = com.phoneagent.automation.ScheduledStore.all(app).sortedBy { it.whenMillis }
+            Result(
+                if (list.isEmpty()) "Nothing scheduled." else list.joinToString("\n") {
+                    "id=${it.id} | ${ReminderStore.format(it.whenMillis)} | ${it.kind} to ${it.to}" + if (it.subject.isNotBlank()) " | ${it.subject}" else ""
+                }
+            )
+        }
+        "cancel_scheduled" -> {
+            val id = a.optInt("id", -1)
+            com.phoneagent.automation.ScheduledScheduler.cancel(app, id)
+            Result(if (com.phoneagent.automation.ScheduledStore.remove(app, id)) "Scheduled message cancelled." else "Error: nothing scheduled with id $id.")
+        }
+        "note_add" -> {
+            val text = a.optString("text").trim()
+            if (text.isEmpty()) Result("Error: the note is empty.") else {
+                val n = com.phoneagent.notes.NoteStore.add(app, a.optString("title"), text)
+                Result("Saved note #${n.id}.")
+            }
+        }
+        "note_list" -> {
+            val notes = com.phoneagent.notes.NoteStore.search(app, a.optString("query"))
+            Result(
+                if (notes.isEmpty()) "No notes found." else notes.joinToString("\n\n") {
+                    "#${it.id} (${it.created})" + (if (it.title.isNotBlank()) " ${it.title}" else "") + "\n" + it.text
+                }
+            )
+        }
+        "note_delete" -> {
+            val id = a.optInt("id", -1)
+            Result(if (com.phoneagent.notes.NoteStore.remove(app, id)) "Note deleted." else "Error: no note with id $id.")
+        }
         "upcoming_special_days" -> {
             val today = java.time.LocalDate.now()
             val days = a.optInt("days", 60)
@@ -439,6 +473,62 @@ class ToolExecutor(private val app: PhoneAgentApp) {
         val b64 = ImageUtil.thumbBase64(data, 1024) ?: return Result("Error: that file isn't a readable image.")
         AgentHub.showMedia(MediaItem.Gallery(name, listOf(GalleryImage(name, b64))))
         return Result("Loaded picture \"$name\". Look at it and answer the user's question.", image = b64)
+    }
+
+    private suspend fun scheduleEmail(a: JSONObject): Result {
+        if (!settings.googleConnected) return Result("Error: Google isn't connected. Ask the user to connect it in Settings > Google account.")
+        var to = a.optString("to").trim()
+        if (!to.contains("@")) {
+            if (!ContactLookup.hasPermission(app)) return Result("Error: \"$to\" isn't an email address and Contacts permission isn't granted.")
+            val emails = ContactLookup.find(app, to).flatMap { it.emails }.distinct()
+            to = when (emails.size) {
+                0 -> return Result("Error: no email address found for \"$to\". Ask the user for the address.")
+                1 -> emails.first()
+                else -> return Result("Error: several emails match \"$to\": ${emails.joinToString()}. Ask the user which one.")
+            }
+        }
+        val at = try {
+            ReminderStore.parseLocal(a.optString("when"))
+        } catch (e: Exception) {
+            return Result("Error: time must be local ISO like 2026-12-24T18:00:00. Call get_datetime first if unsure.")
+        }
+        if (at <= System.currentTimeMillis()) return Result("Error: that time has already passed.")
+        val subject = a.optString("subject")
+        val body = a.optString("body")
+        confirmOr(
+            "Schedule email",
+            "To: $to\nSend at: ${ReminderStore.format(at)}\nSubject: $subject\n\n${body.take(400)}"
+        )?.let { return it }
+        val s = com.phoneagent.automation.ScheduledStore.add(app, "email", at, to, subject, body)
+        com.phoneagent.automation.ScheduledScheduler.schedule(app, s)
+        return Result("Scheduled: email to $to will be sent ${ReminderStore.format(at)} (id=${s.id}).")
+    }
+
+    private suspend fun scheduleSms(a: JSONObject): Result {
+        var to = a.optString("to").trim()
+        if (!Regex("^[+0-9 ()-]{6,}$").matches(to)) {
+            if (!ContactLookup.hasPermission(app)) return Result("Error: \"$to\" isn't a phone number and Contacts permission isn't granted.")
+            val phones = ContactLookup.find(app, to).flatMap { it.phones }.distinct()
+            to = when (phones.size) {
+                0 -> return Result("Error: no phone number found for \"$to\". Ask the user for the number.")
+                1 -> phones.first()
+                else -> return Result("Error: several numbers match \"$to\": ${phones.joinToString()}. Ask the user which one.")
+            }
+        }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return Result("Error: SMS permission isn't granted. Ask the user to allow it in the Settings permission checklist.")
+        }
+        val at = try {
+            ReminderStore.parseLocal(a.optString("when"))
+        } catch (e: Exception) {
+            return Result("Error: time must be local ISO like 2026-12-24T18:00:00. Call get_datetime first if unsure.")
+        }
+        if (at <= System.currentTimeMillis()) return Result("Error: that time has already passed.")
+        val text = a.optString("text")
+        confirmOr("Schedule text", "To: $to\nSend at: ${ReminderStore.format(at)}\n\n${text.take(400)}")?.let { return it }
+        val s = com.phoneagent.automation.ScheduledStore.add(app, "sms", at, to, "", text)
+        com.phoneagent.automation.ScheduledScheduler.schedule(app, s)
+        return Result("Scheduled: text to $to will be sent ${ReminderStore.format(at)} (id=${s.id}).")
     }
 
     private fun setReminder(a: JSONObject): Result {

@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 object Notifier {
-    fun post(ctx: Context, id: Int, title: String, text: String, snoozeTitle: String? = null, snoozeNote: String = "") {
+    fun post(ctx: Context, id: Int, title: String, text: String, snoozeTitle: String? = null, snoozeNote: String = "", silent: Boolean = false) {
         val open = PendingIntent.getActivity(
             ctx, id,
             Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -29,6 +29,7 @@ object Notifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setSilent(silent)
             .setContentIntent(open)
         if (snoozeTitle != null) {
             fun snoozeIntent(minutes: Int, code: Int) = PendingIntent.getBroadcast(

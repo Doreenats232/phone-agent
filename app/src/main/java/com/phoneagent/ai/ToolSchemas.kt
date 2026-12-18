@@ -170,6 +170,51 @@ object ToolSchemas {
                 listOf("id")
             ),
             tool(
+                "schedule_email",
+                "Schedule an email to be sent automatically later, even if the app is closed. The user approves it now. Time is local ISO like 2026-12-24T18:00:00.",
+                mapOf(
+                    "to" to prop("string", "email address or contact name"),
+                    "subject" to prop("string", "subject line"),
+                    "body" to prop("string", "email text"),
+                    "when" to prop("string", "local ISO datetime to send")
+                ),
+                listOf("to", "subject", "body", "when")
+            ),
+            tool(
+                "schedule_sms",
+                "Schedule a text message (SMS) to be sent automatically later. The user approves it now. Time is local ISO.",
+                mapOf(
+                    "to" to prop("string", "phone number or contact name"),
+                    "text" to prop("string", "message text"),
+                    "when" to prop("string", "local ISO datetime to send")
+                ),
+                listOf("to", "text", "when")
+            ),
+            tool("list_scheduled", "List scheduled emails and texts that have not been sent yet, with ids."),
+            tool(
+                "cancel_scheduled",
+                "Cancel a scheduled email or text by id from list_scheduled.",
+                mapOf("id" to prop("integer", "scheduled action id")),
+                listOf("id")
+            ),
+            tool(
+                "note_add",
+                "Save a note in the user's notepad on the phone (ideas, lists, things to remember).",
+                mapOf("text" to prop("string", "note text"), "title" to prop("string", "optional short title")),
+                listOf("text")
+            ),
+            tool(
+                "note_list",
+                "Search or list the user's notes. An empty query lists the most recent notes.",
+                mapOf("query" to prop("string", "words to search for"))
+            ),
+            tool(
+                "note_delete",
+                "Delete a note by id from note_list.",
+                mapOf("id" to prop("integer", "note id")),
+                listOf("id")
+            ),
+            tool(
                 "upcoming_special_days",
                 "List well-known special days and holidays coming up (Christmas, Easter, etc.).",
                 mapOf("days" to prop("integer", "how many days ahead, default 60"))

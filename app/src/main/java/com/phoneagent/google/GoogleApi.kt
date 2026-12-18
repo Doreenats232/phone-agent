@@ -78,6 +78,30 @@ object GoogleApi {
         return out.toString().trim()
     }
 
+    /** Unread inbox mail from the last two days as (id, from, subject). */
+    suspend fun unreadInbox(token: String, max: Int): List<Triple<String, String, String>> {
+        val list = get(token, url("$GMAIL/messages", "q" to "is:unread in:inbox newer_than:2d", "maxResults" to max.coerceIn(1, 20).toString()))
+        val msgs = list.optJSONArray("messages") ?: return emptyList()
+        val out = mutableListOf<Triple<String, String, String>>()
+        for (i in 0 until msgs.length()) {
+            val id = msgs.getJSONObject(i).getString("id")
+            val m = get(
+                token,
+                url("$GMAIL/messages/$id", "format" to "metadata", "metadataHeaders" to "From", "metadataHeaders" to "Subject")
+            )
+            val headers = m.optJSONObject("payload")?.optJSONArray("headers") ?: JSONArray()
+            fun h(n: String): String {
+                for (k in 0 until headers.length()) {
+                    val o = headers.getJSONObject(k)
+                    if (o.optString("name").equals(n, true)) return o.optString("value")
+                }
+                return ""
+            }
+            out.add(Triple(id, h("From"), h("Subject")))
+        }
+        return out
+    }
+
     suspend fun readEmail(token: String, id: String): String {
         val m = get(token, url("$GMAIL/messages/$id", "format" to "full"))
         val payload = m.getJSONObject("payload")

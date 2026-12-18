@@ -27,6 +27,39 @@ class AppSettings(context: Context) {
     private fun putStr(key: String, value: String) = prefs.edit().putString(key, value).apply()
     private fun putBool(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
 
+    // ---- Alerts ----
+    var spokenAlerts: Boolean
+        get() = bool("spoken_alerts", true)
+        set(value) { putBool("spoken_alerts", value) }
+
+    var alertEmail: Boolean
+        get() = bool("alert_email", true)
+        set(value) { putBool("alert_email", value) }
+
+    var alertCalls: Boolean
+        get() = bool("alert_calls", true)
+        set(value) { putBool("alert_calls", value) }
+
+    var alertBattery: Boolean
+        get() = bool("alert_battery", true)
+        set(value) { putBool("alert_battery", value) }
+
+    var quietHours: Boolean
+        get() = bool("quiet_on", true)
+        set(value) { putBool("quiet_on", value) }
+
+    var quietStart: Int
+        get() = prefs.getInt("quiet_start", 22)
+        set(value) { prefs.edit().putInt("quiet_start", value.coerceIn(0, 23)).apply() }
+
+    var quietEnd: Int
+        get() = prefs.getInt("quiet_end", 6)
+        set(value) { prefs.edit().putInt("quiet_end", value.coerceIn(0, 23)).apply() }
+
+    var callName: String
+        get() = str("call_name", "boss")
+        set(value) { putStr("call_name", value.trim().ifBlank { "boss" }) }
+
     // ---- Google account ----
     var googleConnected: Boolean
         get() = bool("google_on", false)
